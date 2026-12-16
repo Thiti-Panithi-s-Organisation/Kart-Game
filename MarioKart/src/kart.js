@@ -432,7 +432,7 @@ function stepCrash(kart, dt, track, events) {
   const at = Math.max(5, crash.loop - (crash.back ?? RUN_UP));
   const road = track.pointAt(at);
   Object.assign(kart, {
-    x: road.x, y: 0, z: road.z, heading: Math.atan2(road.tx, road.tz),
+    x: road.x, y: track.groundAt(at), z: road.z, heading: Math.atan2(road.tx, road.tz),
     speed: crash.speed ?? RESTART_SPEED, slide: 0, steer: 0, lean: 0, pitch: 0, vy: 0, climb: 0,
     grounded: true, onGrass: false, onDirt: false, branch: -1, crash: null, offAt: null,
     travel: kart.travel + at - kart.trackAt, trackAt: at,

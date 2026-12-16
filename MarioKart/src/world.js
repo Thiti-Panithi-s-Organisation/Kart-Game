@@ -313,7 +313,7 @@ function roadIndex(track, branchParts = []) {
 function roadHeight(track) {
   return (at) => {
     const r = track.ramps.find((q) => at >= q.at && at <= q.at + q.length);
-    if (!r) return 0;
+    if (!r) return track.gapAt(at) ? NaN : track.groundAt(at); // no road over a gap you jump
     if (r.type === 'canyon') {
       const d = at - r.at;
       if (d < r.launch) return 0;
@@ -448,6 +448,7 @@ export function buildWorld(track, props, biomeName = 'meadow') {
   const holes = track.canyons;
   world.add(buildGround(box, biome, holes, mineCuts(track, parts)));
   for (const c of holes) world.add(buildCanyon(c, parts));
+  for (const m of track.mountains) world.add(buildMountain(track, m, biome, parts));
   for (const b of track.bridges) world.add(buildBridge(track, b, holes[b.canyon]));
   for (const at of track.arches) world.add(buildArch(track, at));
   buildRoad(world, track, biome, heightAt, parts);
@@ -671,6 +672,12 @@ function buildRoad(world, track, biome, heightAt, branchParts = []) {
     world.add(endFace(track, r.at + r.length - 0.6, h, '#b85d40', 0));
     // Chevrons warning that the edge is coming
     world.add(stripeBoard(track, r.at + r.length - 3, h + 0.2));
+  }
+
+  // Chevrons before the edge of a gap you jump.
+  for (let i = 1; i < track.samples.length; i++) {
+    const p = track.samples[i];
+    if (track.gapAt(p.at) && !track.gapAt(track.samples[i - 1].at)) world.add(stripeBoard(track, p.at - 4, track.groundAt(p.at - 4) + 0.2));
   }
 
   // Start line
@@ -1037,10 +1044,13 @@ function scatter(track, near, box, biome, holes, parts = []) {
   const add = (x, z, name) => {
     const tall = TALL.has(name);
     if (inCanyon(holes, x, z, tall ? 6 : 2)) return;
+    // On a mountain: only up on the flat top, never on its sides.
+    const y = track.mountainAt(x, z);
+    if (y > 0.2 && !track.mountains.some((m) => y > m.height - 0.6)) return;
     const d = near(x, z, 60);
     if (d < WALL + (tall ? 6 : 2.5)) return;
     items.push({
-      name, variant: Math.floor(rnd() * 5), x, y: 0, z, turn: rnd() * Math.PI * 2,
+      name, variant: Math.floor(rnd() * 5), x, y, z, turn: rnd() * Math.PI * 2,
       scale: (name === 'flowers' ? 1.4 : 1) * (0.75 + rnd() * 0.6), stretch: 0.9 + rnd() * 0.25, tint: Math.floor(rnd() * 12),
     });
   };
@@ -1353,7 +1363,7 @@ function mineCuts(track, parts) {
     let run = null;
     b.samples.forEach((p, i) => {
       const deep = track.rockAt(p.x, p.z) - b.groundAt(p.at);
-      if (inTrench(track, b, p, kind[i]) && track.rockAt(p.x, p.z) > -0.5) {
+      if (inTrench(track, b, p, kind[i]) && track.rockAt(p.x, p.z) > -0.5 && b.groundAt(p.at) < -0.05) {
         if (!run) runs.push(run = []);
         run.push({ x: p.x, z: p.z, rx: p.rx, rz: p.rz, hw: b.widthAt(p.at).wall + trenchLean(deep) - 0.15 });
       } else run = null;
@@ -1543,4 +1553,59 @@ function buildBranch(world, track, { b, kind }, biome) {
     face.castShadow = face.receiveShadow = true;
     world.add(face);
   }
+}
+
+// A mesa: a height grid over its footprint, layered rock on the sides and a sandy top.
+// Holes are left where the mine goes in, and the road's ledges are already cut by mountainAt.
+function buildMountain(track, m, biome, parts) {
+  const STEP = 3;
+  const R = m.foot + Math.max(0, ...m.bulge.map(([, more]) => more)) + 15;
+  const n = Math.ceil((R * 2) / STEP);
+  const x0 = m.x - R;
+  const z0 = m.z - R;
+  const hs = new Float32Array((n + 1) * (n + 1));
+  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) hs[j * (n + 1) + i] = track.mountainAt(x0 + i * STEP, z0 + j * STEP);
+  const mines = parts.filter(({ b }) => b.samples.some((p) => b.groundAt(p.at) < -5)).map(({ b }) => b);
+  const cutForMine = (x, y, z) => mines.some((b) => {
+    const q = b.nearest(x, z);
+    const g = b.groundAt(q.at);
+    return q.dist < b.widthAt(q.at).wall + trenchLean(Math.max(0, y - g)) + 0.5 && y < g + TUNNEL_HEIGHT + 0.6 && q.at > 1 && q.at < b.length - 1;
+  });
+  const layers = ['#e2573b', '#f0763f', '#ffb15a', '#c94a4a', '#ff8f4a', '#d9603f'].map((h) => new THREE.Color(h));
+  const topColor = new THREE.Color(biome.grass[1]);
+  const pos = [];
+  const col = [];
+  const c = new THREE.Color();
+  const vert = (i, j) => {
+    const h = hs[j * (n + 1) + i];
+    const x = x0 + i * STEP + (valueNoise(i * 0.7, j * 0.7) - 0.5) * (h > 0.5 && h < m.height - 0.5 ? 1.6 : 0);
+    const z = z0 + j * STEP + (valueNoise(j * 0.7 + 5, i * 0.7) - 0.5) * (h > 0.5 && h < m.height - 0.5 ? 1.6 : 0);
+    return [x, h, z];
+  };
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const a = vert(i, j);
+      const b = vert(i + 1, j);
+      const d = vert(i, j + 1);
+      const e = vert(i + 1, j + 1);
+      for (const tri of [[a, d, b], [b, d, e]]) {
+        if (tri.every((v) => v[1] < 0.05)) continue; // flat ground: the ground plane is there
+        const cx = (tri[0][0] + tri[1][0] + tri[2][0]) / 3;
+        const cy = (tri[0][1] + tri[1][1] + tri[2][1]) / 3;
+        const cz = (tri[0][2] + tri[1][2] + tri[2][2]) / 3;
+        if (mines.length && cutForMine(cx, cy, cz)) continue;
+        const flatTop = tri.every((v) => v[1] > m.height - 0.4);
+        if (flatTop) c.copy(topColor);
+        else c.copy(layers[Math.floor(cy / 3.2 + valueNoise(cx / 40, cz / 40) * 1.5) % layers.length]);
+        for (const v of tri) { pos.push(...v); col.push(c.r, c.g, c.b); }
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, side: THREE.DoubleSide }));
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
 }
