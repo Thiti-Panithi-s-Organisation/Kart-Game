@@ -180,8 +180,11 @@ function batchProps(props, items, { shadows = true, ...materialOptions } = {}) {
   }
   mesh.castShadow = shadows;
   mesh.receiveShadow = true;
+  mesh.userData.items = items; // so an exporter can rebuild them as plain meshes
+  mesh.userData.props = props;
   return mesh;
 }
+export { TINTS };
 
 // --- Small helpers ---
 

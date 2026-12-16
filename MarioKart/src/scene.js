@@ -93,6 +93,7 @@ export function createScene() {
 
   return {
     ready,
+    root: scene, // for testing and exporting
 
     // Swap to another map.
     load(newTrack, cubes, biomeName = 'meadow') {

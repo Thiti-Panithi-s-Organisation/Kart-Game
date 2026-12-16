@@ -245,7 +245,7 @@ function frame(now) {
 }
 
 // For testing: open the game with #debug to reach the kart from the browser console.
-if (location.hash === '#debug') window.game = { get kart() { return kart; }, get track() { return track; }, restart, snap() { before = { ...kart }; snapCamera = true; } };
+if (location.hash === '#debug') window.game = { get kart() { return kart; }, get track() { return track; }, restart, scene, snap() { before = { ...kart }; snapCamera = true; } };
 
 openMenu();
 drawSliders();
