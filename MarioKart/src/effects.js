@@ -152,13 +152,14 @@ const FinishShader = {
     uSpeed: { value: 0 }, // 0..1, how strong the speed effects are
     uAspect: { value: 1 },
     uSaturation: { value: 1.22 },
+    uBlur: { value: 1 }, // 0 skips the speed blur, for low graphics
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
     void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */`
     uniform sampler2D tDiffuse;
-    uniform float uTime, uSpeed, uAspect, uSaturation;
+    uniform float uTime, uSpeed, uAspect, uSaturation, uBlur;
     varying vec2 vUv;
     float hash(float n) { return fract(sin(n) * 43758.5453); }
     void main() {
@@ -168,8 +169,10 @@ const FinishShader = {
       // Blur towards the middle of the screen, more at the edges and at speed.
       float amount = uSpeed * smoothstep(0.25, 0.85, r) * 0.05;
       vec3 col = vec3(0.0);
-      for (int i = 0; i < 6; i++) col += texture2D(tDiffuse, vUv - c * amount * float(i) / 5.0).rgb;
-      col /= 6.0;
+      if (uBlur > 0.5 && amount > 0.0005) {
+        for (int i = 0; i < 6; i++) col += texture2D(tDiffuse, vUv - c * amount * float(i) / 5.0).rgb;
+        col /= 6.0;
+      } else col = texture2D(tDiffuse, vUv).rgb;
       // Speed lines: thin streaks rushing outwards.
       float ang = atan(p.y, p.x);
       float ray = floor(ang * 70.0);
@@ -186,14 +189,15 @@ const FinishShader = {
     }`,
 };
 
-export function createPost(renderer, scene, camera) {
+// high: glow, smoothed edges and speed blur. Low keeps only the colour grade, so both look alike.
+export function createPost(renderer, scene, camera, high = true) {
   const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-  const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+  const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: high ? 4 : 0 });
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.55, 0.45, 1.0);
-  composer.addPass(bloom);
+  if (high) composer.addPass(new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.55, 0.45, 1.0));
   const finish = new ShaderPass(FinishShader);
+  finish.uniforms.uBlur.value = high ? 1 : 0;
   composer.addPass(finish);
   composer.addPass(new OutputPass());
 
@@ -202,6 +206,10 @@ export function createPost(renderer, scene, camera) {
       composer.setPixelRatio(renderer.getPixelRatio());
       composer.setSize(w, h);
       finish.uniforms.uAspect.value = w / h;
+    },
+    dispose() {
+      composer.dispose();
+      target.dispose();
     },
     render(dt, speed) {
       finish.uniforms.uTime.value += dt;

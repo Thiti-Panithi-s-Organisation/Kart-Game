@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { ROAD, WALL, LOOP_HALF_WIDTH, PAD } from './track.js';
 
@@ -55,6 +56,7 @@ export const BIOMES = {
 
 const PROP_NAMES = ['tree_round', 'tree_pine', 'tree_palm', 'tree_birch', 'tree_cypress', 'tree_blossom',
   'bush', 'rock', 'mushroom', 'flowers', 'cloud', 'balloon'];
+const SMALL = new Set(['flowers', 'bush', 'rock', 'mushroom']);
 const TALL = new Set(['tree_round', 'tree_pine', 'tree_palm', 'tree_birch', 'tree_cypress', 'tree_blossom', 'balloon']);
 
 // --- Loading the Blender props ---
@@ -113,16 +115,23 @@ export async function loadProps() {
   await Promise.all(PROP_NAMES.map(async (name) => {
     const gltf = await loader.loadAsync(`assets/${name}.glb`);
     gltf.scene.updateMatrixWorld(true);
-    props[name] = gltf.scene.children
+    const merged = (node) => {
+      const parts = [];
+      const toNode = new THREE.Matrix4();
+      const inverse = node.matrixWorld.clone().invert();
+      node.traverse((o) => {
+        if (o.isMesh) parts.push(plainPart(o, toNode.multiplyMatrices(inverse, o.matrixWorld)));
+      });
+      return { geometry: mergeParts(parts), tint: parts.find((p) => p.tint)?.tint || null };
+    };
+    // Each variant has a full model, name_i, and a simple one for far away, name_i_lod.
+    const nodes = gltf.scene.children;
+    props[name] = nodes.filter((n) => !n.name.endsWith('_lod'))
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((node) => {
-        const parts = [];
-        const toNode = new THREE.Matrix4();
-        const inverse = node.matrixWorld.clone().invert();
-        node.traverse((o) => {
-          if (o.isMesh) parts.push(plainPart(o, toNode.multiplyMatrices(inverse, o.matrixWorld)));
-        });
-        return { geometry: mergeParts(parts), tint: parts.find((p) => p.tint)?.tint || null };
+        const full = merged(node);
+        const far = nodes.find((n) => n.name === `${node.name}_lod`);
+        return { ...full, lod: far ? merged(far).geometry : full.geometry };
       });
   }));
   return props;
@@ -157,20 +166,25 @@ function batchProps(props, items, { shadows = true, ...materialOptions } = {}) {
   for (const it of items) {
     const key = `${it.name}/${it.variant}`;
     if (used.has(key)) continue;
-    const g = props[it.name][it.variant].geometry;
-    used.set(key, g);
-    vertices += g.attributes.position.count;
-    indices += g.index.count;
+    const { geometry, lod } = props[it.name][it.variant];
+    used.set(key, [geometry, lod]);
+    for (const g of new Set([geometry, lod])) {
+      vertices += g.attributes.position.count;
+      indices += g.index.count;
+    }
   }
   const mesh = new THREE.BatchedMesh(items.length, vertices, indices, propMaterial(materialOptions));
-  const ids = new Map();
-  for (const [key, g] of used) ids.set(key, mesh.addGeometry(g));
+  const ids = new Map(); // key -> [full id, far id]
+  for (const [key, [g, lod]] of used) {
+    const full = mesh.addGeometry(g);
+    ids.set(key, [full, lod === g ? full : mesh.addGeometry(lod)]);
+  }
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
   const color = new THREE.Color();
   for (const it of items) {
-    const id = mesh.addInstance(ids.get(`${it.name}/${it.variant}`));
+    const id = mesh.addInstance(ids.get(`${it.name}/${it.variant}`)[0]);
     q.setFromAxisAngle(up, it.turn);
     m.compose(new THREE.Vector3(it.x, it.y, it.z), q, new THREE.Vector3(it.scale, it.scale * (it.stretch || 1), it.scale));
     mesh.setMatrixAt(id, m);
@@ -180,6 +194,28 @@ function batchProps(props, items, { shadows = true, ...materialOptions } = {}) {
   }
   mesh.castShadow = shadows;
   mesh.receiveShadow = true;
+  mesh.sortObjects = false; // all solid: sorting thousands of props every frame buys nothing
+  // Full detail close by, the simple model further out, and nothing past the reach: little props
+  // vanish sooner than trees. detail (0..1) shrinks every distance, to keep within the triangle budget.
+  // hidden(it) lets the caller hide props that something blocks from view.
+  const reach = items.map((it) => (SMALL.has(it.name) ? 200 : it.name === 'cloud' ? Infinity : 520) * (it.scale > 2 ? 1.6 : 1));
+  const pair = items.map((it) => ids.get(`${it.name}/${it.variant}`));
+  const state = items.map(() => 0); // 0 full, 1 simple, 2 hidden
+  mesh.userData.cull = (x, z, detail = 1, hidden = () => false) => {
+    items.forEach((it, i) => {
+      const d2 = (it.x - x) ** 2 + (it.z - z) ** 2;
+      const r = reach[i] * detail;
+      const near = Math.min(r, 70 + 90 * detail) * (it.scale > 2 ? 1.6 : 1);
+      const want = d2 > r * r || hidden(it) ? 2 : d2 > near * near ? 1 : 0;
+      if (want === state[i]) return;
+      if (want === 2) mesh.setVisibleAt(i, false);
+      else {
+        if (state[i] === 2) mesh.setVisibleAt(i, true);
+        mesh.setGeometryIdAt(i, pair[i][want]);
+      }
+      state[i] = want;
+    });
+  };
   mesh.userData.items = items; // so an exporter can rebuild them as plain meshes
   mesh.userData.props = props;
   return mesh;
@@ -285,46 +321,65 @@ const inCanyon = (list, x, z, margin = 0) => list.some((c) => c.inside(x, z, mar
 // A strip that follows the track. shape(p, y) gives [[side, height], ...] across the road;
 // colorAt(i, k) gives a colour for sample i and band k, or null for a gap.
 function strip(track, shape, colorAt, { vScale = 0, heightAt, material }) {
-  const pos = [];
-  const col = [];
-  const uv = [];
   const color = new THREE.Color();
   const n = track.samples.length;
-  for (let i = 0; i < n; i++) {
-    const a = track.samples[i];
-    const b = track.samples[(i + 1) % n];
-    const ya = heightAt(a.at);
-    const yb = heightAt(i + 1 < n ? b.at : 0);
-    if (Number.isNaN(ya) || Number.isNaN(yb)) continue; // no road over a canyon
-    const sa = shape(a, ya);
-    const sb = shape(b, yb);
-    const va = a.at / (vScale || 1);
-    const vb = (i + 1 < n ? b.at : track.length) / (vScale || 1);
-    for (let k = 0; k < sa.length - 1; k++) {
-      const hex = colorAt(i, k, ya);
-      if (hex === null) continue;
-      color.set(hex);
-      const corners = [
-        [a, sa[k], va, k], [a, sa[k + 1], va, k + 1], [b, sb[k], vb, k], [b, sb[k + 1], vb, k + 1],
-      ];
-      for (const idx of [0, 2, 1, 1, 2, 3]) {
-        const [p, [side, h], v, kk] = corners[idx];
-        pos.push(p.x + p.rx * side, h, p.z + p.rz * side);
-        col.push(color.r, color.g, color.b);
-        uv.push(kk / (sa.length - 1), v);
+  material.side = THREE.DoubleSide; // the bands are wound both ways, depending on the side of the road
+  const group = new THREE.Group();
+  // In sections about 150 m long, so road off screen or past the fog is not drawn.
+  for (let from = 0; from < n; from += SECTION) {
+    const pos = [];
+    const col = [];
+    const uv = [];
+    for (let i = from; i < Math.min(n, from + SECTION); i++) {
+      const a = track.samples[i];
+      const b = track.samples[(i + 1) % n];
+      const ya = heightAt(a.at);
+      const yb = heightAt(i + 1 < n ? b.at : 0);
+      if (Number.isNaN(ya) || Number.isNaN(yb)) continue; // no road over a canyon
+      const sa = shape(a, ya);
+      const sb = shape(b, yb);
+      const va = a.at / (vScale || 1);
+      const vb = (i + 1 < n ? b.at : track.length) / (vScale || 1);
+      for (let k = 0; k < sa.length - 1; k++) {
+        const hex = colorAt(i, k, ya);
+        if (hex === null) continue;
+        color.set(hex);
+        const corners = [
+          [a, sa[k], va, k], [a, sa[k + 1], va, k + 1], [b, sb[k], vb, k], [b, sb[k + 1], vb, k + 1],
+        ];
+        for (const idx of [0, 2, 1, 1, 2, 3]) {
+          const [p, [side, h], v, kk] = corners[idx];
+          pos.push(p.x + p.rx * side, h, p.z + p.rz * side);
+          col.push(color.r, color.g, color.b);
+          uv.push(kk / (sa.length - 1), v);
+        }
       }
     }
+    if (!pos.length) continue;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.receiveShadow = true;
+    mesh.userData.section = from;
+    group.add(mesh);
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geo.computeVertexNormals();
-  material.side = THREE.DoubleSide; // the bands are wound both ways, depending on the side of the road
-  const mesh = new THREE.Mesh(geo, material);
-  mesh.receiveShadow = true;
-  return mesh;
+  return group;
 }
+
+// Things drawn only within a band of distances from the kart: [from, to] in metres.
+// scaled: the band shrinks with the detail level, to keep within the triangle budget.
+let cullList = [];
+function farAway(obj, from, to, scaled = true) {
+  obj.geometry.computeBoundingSphere();
+  const c = obj.geometry.boundingSphere;
+  cullList.push({ obj, x: c.center.x, z: c.center.z, r: c.radius, from, to, scaled });
+  return obj;
+}
+const ROAD_REACH = 820; // the fog is solid by 760 m
+const SECTION = 125; // track samples per section, about 150 m
 
 // --- The sky ---
 
@@ -379,6 +434,7 @@ export function buildWorld(track, props, biomeName = 'meadow') {
   const center = [(box.left + box.right) / 2, (box.back + box.front) / 2];
   const radius = Math.hypot(box.right - box.left, box.front - box.back) / 2;
 
+  cullList = [];
   const holes = track.canyons;
   world.add(buildGround(box, biome, holes));
   for (const c of holes) world.add(buildCanyon(c));
@@ -401,6 +457,18 @@ export function buildWorld(track, props, biomeName = 'meadow') {
   world.add(buildFar(center, radius, biome));
   const scenery = batchProps(props, scatter(track, near, box, biome, holes));
   if (scenery) world.add(scenery);
+  // Called every few frames with the kart's position. Canyon floors cannot be seen from away
+  // from the rim, so their props are hidden unless the kart is close to that canyon.
+  const list = cullList;
+  world.userData.cull = (x, z, detail = 1) => {
+    for (const e of list) {
+      const d = Math.max(0, Math.hypot(e.x - x, e.z - z) - e.r);
+      const k = e.scaled ? detail : 1;
+      e.obj.visible = d >= e.from * k && d < e.to * k;
+    }
+    const nearRim = holes.map((c) => { const { d, hw } = c.dist(x, z); return d < hw + 90; });
+    scenery?.userData.cull(x, z, detail, (it) => it.floor !== undefined && !nearRim[it.floor]);
+  };
 
   // Clouds drift slowly round the map.
   const clouds = new THREE.Group();
@@ -512,6 +580,7 @@ function buildGround(box, biome, holes) {
 }
 
 function buildRoad(world, track, biome, heightAt) {
+  const parts = new THREE.Group(); // every strip, merged into a few meshes per section at the end
   const asphalt = canvasTexture(256, (g, s) => {
     g.fillStyle = '#ffffff';
     g.fillRect(0, 0, s, s);
@@ -530,25 +599,39 @@ function buildRoad(world, track, biome, heightAt) {
   const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 });
   const lift = (y) => (p, h) => y.map(([side, dy]) => [side, h + dy]);
 
-  world.add(strip(track, lift([[-ROAD, 0.03], [ROAD, 0.03]]), () => biome.road, { vScale: 14, heightAt, material: road }));
+  parts.add(strip(track, lift([[-ROAD, 0.03], [ROAD, 0.03]]), () => biome.road, { vScale: 14, heightAt, material: road }));
   // Dashed middle line and solid edge lines
-  world.add(strip(track, lift([[-0.22, 0.05], [0.22, 0.05]]), (i) => (i % 12 < 6 ? '#ffffff' : null), { heightAt, material: paint }));
+  parts.add(strip(track, lift([[-0.22, 0.05], [0.22, 0.05]]), (i) => (i % 12 < 6 ? '#ffffff' : null), { heightAt, material: paint }));
   for (const s of [-1, 1]) {
-    world.add(strip(track, lift([[s * (ROAD - 0.55), 0.05], [s * (ROAD - 0.3), 0.05]]), () => '#ffffff', { heightAt, material: paint }));
+    parts.add(strip(track, lift([[s * (ROAD - 0.55), 0.05], [s * (ROAD - 0.3), 0.05]]), () => '#ffffff', { heightAt, material: paint }));
     // Raised kerbs: red and white blocks with a sloped inner edge
     const kerb = s < 0
       ? [[-(ROAD + 0.9), 0.04], [-(ROAD + 0.75), 0.16], [-(ROAD + 0.15), 0.16], [-ROAD, 0.04]]
       : [[ROAD, 0.04], [ROAD + 0.15, 0.16], [ROAD + 0.75, 0.16], [ROAD + 0.9, 0.04]];
-    world.add(strip(track, lift(kerb), (i) => (i % 6 < 3 ? '#ff2848' : '#ffffff'), { heightAt, material: paint }));
+    parts.add(strip(track, lift(kerb), (i) => (i % 6 < 3 ? '#ff2848' : '#ffffff'), { heightAt, material: paint }));
     // Where the road is raised up, it needs ground on each side and a rocky bank down to the floor.
     const shoulder = s < 0 ? [[-(WALL + 1.2), 0.02], [-(ROAD + 0.9), 0.02]] : [[ROAD + 0.9, 0.02], [WALL + 1.2, 0.02]];
-    world.add(strip(track, lift(shoulder), (i, k, h) => (h > 0.05 ? biome.shoulder : null), { heightAt, material: paint }));
+    parts.add(strip(track, lift(shoulder), (i, k, h) => (h > 0.05 ? biome.shoulder : null), { heightAt, material: paint }));
     const bank = (p, h) => {
       const out = WALL + 1.2 + h * 0.7;
       return s < 0 ? [[-out, -0.5], [-(WALL + 1.2), h]] : [[WALL + 1.2, h], [out, -0.5]];
     };
-    world.add(strip(track, bank, (i, k, h) => (h > 0.05 ? (i % 10 < 5 ? '#c96b4a' : '#b85d40') : null),
+    parts.add(strip(track, bank, (i, k, h) => (h > 0.05 ? (i % 10 < 5 ? '#c96b4a' : '#b85d40') : null),
       { heightAt, material: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }) }));
+  }
+  // One mesh per material in each section: a handful of draw calls instead of dozens.
+  const merged = new Map();
+  parts.traverse((o) => {
+    if (!o.isMesh) return;
+    const key = `${o.material.uuid}/${o.userData.section}`;
+    if (!merged.has(key)) merged.set(key, { material: o.material, pieces: [] });
+    merged.get(key).pieces.push(o.geometry);
+  });
+  for (const { material, pieces } of merged.values()) {
+    const mesh = new THREE.Mesh(mergeGeometries(pieces), material);
+    pieces.forEach((g) => g.dispose());
+    mesh.receiveShadow = true;
+    world.add(farAway(mesh, 0, ROAD_REACH, false));
   }
   // The cliff face where a raised road ends.
   for (const r of track.ramps.filter((q) => q.type === 'cliff' || q.type === 'sky')) {
@@ -651,17 +734,33 @@ function buildBarriers(world, track, near, heightAt) {
   }
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
-  const blocks = new THREE.InstancedMesh(new RoundedBoxGeometry(0.9, 1.1, 2.5, 3, 0.3),
-    new THREE.MeshStandardMaterial({ roughness: 0.45 }), spots.length);
-  spots.forEach(([x, y, z, turn, i], k) => {
-    dummy.position.set(x, y + 0.55, z);
-    dummy.rotation.set(0, turn, 0);
-    dummy.updateMatrix();
-    blocks.setMatrixAt(k, dummy.matrix);
-    blocks.setColorAt(k, color.set(Math.floor(i / 4) % 2 ? '#ffffff' : '#ff2848'));
-  });
-  blocks.castShadow = blocks.receiveShadow = true;
-  world.add(blocks);
+  // In short sections, so only the barriers on screen (or near enough to cast a shadow) get drawn:
+  // rounded blocks close by, plain boxes further out.
+  const shapes = [new RoundedBoxGeometry(0.9, 1.1, 2.5, 2, 0.3), new THREE.BoxGeometry(0.9, 1.1, 2.5)];
+  const paint = new THREE.MeshStandardMaterial({ roughness: 0.45 });
+  const sections = new Map();
+  for (const spot of spots) {
+    const key = Math.floor(spot[4] / 100);
+    if (!sections.has(key)) sections.set(key, []);
+    sections.get(key).push(spot);
+  }
+  for (const list of sections.values()) {
+    shapes.forEach((shape, lod) => {
+      const blocks = new THREE.InstancedMesh(shape, paint, list.length);
+      list.forEach(([x, y, z, turn, i], k) => {
+        dummy.position.set(x, y + 0.55, z);
+        dummy.rotation.set(0, turn, 0);
+        dummy.updateMatrix();
+        blocks.setMatrixAt(k, dummy.matrix);
+        blocks.setColorAt(k, color.set(Math.floor(i / 4) % 2 ? '#ffffff' : '#ff2848'));
+      });
+      blocks.computeBoundingSphere();
+      blocks.castShadow = blocks.receiveShadow = true;
+      const c = blocks.boundingSphere;
+      cullList.push({ obj: blocks, x: c.center.x, z: c.center.z, r: c.radius, from: lod ? 140 : 0, to: lod ? 600 : 140, scaled: true });
+      world.add(blocks);
+    });
+  }
 
   const bumpers = new THREE.InstancedMesh(new THREE.SphereGeometry(0.9, 16, 12),
     new THREE.MeshStandardMaterial({ roughness: 0.35 }), balls.length);
@@ -919,7 +1018,7 @@ function scatter(track, near, box, biome, holes) {
     add(x, z, pick(rnd()));
   }
   // Palms and rocks down on the canyon floors, beside the river.
-  for (const c of holes) {
+  holes.forEach((c, floor) => {
     const count = Math.round(c.length / 9);
     for (let i = 0; i < count; i++) {
       const p = c.samples[Math.floor(rnd() * c.samples.length)];
@@ -928,11 +1027,11 @@ function scatter(track, near, box, biome, holes) {
       if (room < 10) continue;
       items.push({
         name: rnd() < 0.55 ? 'tree_palm' : rnd() < 0.6 ? 'rock' : 'bush', variant: Math.floor(rnd() * 5),
-        x: p.x - p.tz * u, y: -c.depth, z: p.z + p.tx * u,
+        x: p.x - p.tz * u, y: -c.depth, z: p.z + p.tx * u, floor,
         turn: rnd() * 6.3, scale: 0.9 + rnd() * 0.8, tint: Math.floor(rnd() * 12),
       });
     }
-  }
+  });
   return items;
 }
 

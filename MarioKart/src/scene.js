@@ -11,10 +11,16 @@ const SPARKS = ['#fff4d6', '#3dff8a', '#ffd21f', '#ff3df0']; // dust, then boost
 const QUALITY_KEY = 'kart-graphics';
 const CONFETTI = ['#ff2d55', '#ffcc00', '#00c2ff', '#7c4dff', '#00e676', '#ff6d00'];
 
+// Most triangles to draw in a frame, shadows included. Far scenery thins out to stay under.
+const TRIANGLES_HIGH = 1_000_000;
+const TRIANGLES_LOW = 400_000;
+const LOW_EXPOSURE = 1.15;
+
 export function createScene() {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 1.05;
+  renderer.info.autoReset = false; // counted per frame, across the glow passes too
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap; // crisp edges
   document.body.prepend(renderer.domElement);
@@ -34,7 +40,7 @@ export function createScene() {
   let high = localStorage.getItem(QUALITY_KEY) !== 'low';
   let post = null;
   const resize = () => {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, high ? 2 : 1));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, high ? 1.5 : 1)); // 2x on retina screens costs a lot for little
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
@@ -44,7 +50,9 @@ export function createScene() {
     sun.shadow.mapSize.setScalar(high ? 4096 : 1536);
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
-    post = high ? createPost(renderer, scene, camera) : null;
+    post?.dispose?.();
+    post = createPost(renderer, scene, camera, high);
+    renderer.toneMappingExposure = high ? 1.05 : LOW_EXPOSURE; // no glow on low: a little brighter instead
     resize();
   };
   addEventListener('resize', resize);
@@ -64,6 +72,9 @@ export function createScene() {
   const shadow = blobShadow();
   scene.add(shadow);
 
+  let frame = 0; // counts frames, for jobs done every few
+  let detail = 1; // how far scenery reaches, 0.3 to 1
+  let triangles = 0; // drawn last frame, shadows included
   let camHeading = null;
   let camY = 0;
   let camPitch = 0; // follows the kart round a loop
@@ -94,6 +105,7 @@ export function createScene() {
   return {
     ready,
     root: scene, // for testing and exporting
+    renderer,
 
     // Swap to another map.
     load(newTrack, cubes, biomeName = 'meadow') {
@@ -297,12 +309,21 @@ export function createScene() {
       sun.target.position.set(x, y, z);
       sky.position.copy(camera.position);
       if (world.userData.clouds) world.userData.clouds.rotation.y = clock * 0.004;
+      // Keep within the triangle budget: draw less far scenery when over, more when there is room.
+      if ((frame = (frame + 1) % 10) === 0) {
+        const budget = high ? TRIANGLES_HIGH : TRIANGLES_LOW;
+        if (triangles > budget) detail = Math.max(0.3, detail * 0.88);
+        else if (triangles < budget * 0.8) detail = Math.min(1, detail * 1.04);
+        world.userData.cull?.(x, z, detail);
+      }
       if (world.userData.pads) world.userData.pads.offset.y = (clock * 2.2) % 1;
       glow.scale.value = smoke.scale.value = renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
 
       const rush = Math.min(1, Math.max(0, (speed / T.topSpeed - 0.75) / 0.35)) * 0.6 + (info.boosting ? 0.5 : 0);
+      renderer.info.reset();
       if (post) post.render(dt, Math.min(1, rush));
       else renderer.render(scene, camera);
+      triangles = renderer.info.render.triangles;
     },
   };
 }

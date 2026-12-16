@@ -253,8 +253,12 @@ export function throwAway(object) {
   object.traverse((o) => {
     if (o.userData.keep) return;
     o.geometry?.dispose();
-    o.material?.map?.dispose();
-    o.material?.dispose();
+    // A mesh can carry an array of materials: material.map would then be Array.prototype.map.
+    for (const m of [o.material].flat()) {
+      if (!m) continue;
+      m.map?.dispose?.();
+      m.dispose();
+    }
     if (o.isInstancedMesh) o.dispose();
   });
 }
