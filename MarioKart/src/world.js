@@ -280,30 +280,7 @@ function roadHeight(track) {
   };
 }
 
-// The canyons under the big jumps, as rectangles: centre, along-road and across directions, half sizes.
-function canyons(track) {
-  return track.ramps.filter((r) => r.type === 'canyon').map((r) => {
-    const mid = r.at + r.launch + r.gap / 2;
-    const p = track.pointAt(mid);
-    // As wide as the land allows: stop well short of any other stretch of road.
-    let across = 220;
-    for (let at = 0; at < track.length; at += 4) {
-      const d = Math.abs(((at - mid) % track.length + track.length * 1.5) % track.length - track.length / 2);
-      if (d < r.gap / 2 + r.launch + 40) continue; // this jump's own road
-      const q = track.pointAt(at);
-      const dx = q.x - p.x;
-      const dz = q.z - p.z;
-      if (Math.abs(dx * p.tx + dz * p.tz) > r.gap / 2 + 30) continue;
-      across = Math.min(across, Math.abs(dx * -p.tz + dz * p.tx) - 30);
-    }
-    return { x: p.x, z: p.z, tx: p.tx, tz: p.tz, along: r.gap / 2, across: Math.max(across, 40), depth: r.depth, r };
-  });
-}
-const inCanyon = (list, x, z, margin = 0) => list.some((c) => {
-  const dx = x - c.x;
-  const dz = z - c.z;
-  return Math.abs(dx * c.tx + dz * c.tz) < c.along + margin && Math.abs(dx * -c.tz + dz * c.tx) < c.across + margin;
-});
+const inCanyon = (list, x, z, margin = 0) => list.some((c) => c.inside(x, z, margin));
 
 // A strip that follows the track. shape(p, y) gives [[side, height], ...] across the road;
 // colorAt(i, k) gives a colour for sample i and band k, or null for a gap.
@@ -402,9 +379,10 @@ export function buildWorld(track, props, biomeName = 'meadow') {
   const center = [(box.left + box.right) / 2, (box.back + box.front) / 2];
   const radius = Math.hypot(box.right - box.left, box.front - box.back) / 2;
 
-  const holes = canyons(track);
+  const holes = track.canyons;
   world.add(buildGround(box, biome, holes));
-  for (const c of holes) world.add(buildCanyon(c, props));
+  for (const c of holes) world.add(buildCanyon(c));
+  for (const b of track.bridges) world.add(buildBridge(track, b, holes[b.canyon]));
   buildRoad(world, track, biome, heightAt);
   buildBarriers(world, track, near, heightAt);
   for (const r of track.ramps) {
@@ -470,24 +448,43 @@ function buildGround(box, biome, holes) {
   }, [wide / 9, deep / 9]);
   const material = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.95 });
   if (holes.length) {
-    // Cut the canyons out of the ground.
-    const rects = holes.slice(0, 8).map((c) => new THREE.Vector4(c.x, c.z, c.tx, c.tz));
-    const sizes = holes.slice(0, 8).map((c) => new THREE.Vector2(c.along, c.across));
-    while (rects.length < 8) { rects.push(new THREE.Vector4(1e9, 1e9, 1, 0)); sizes.push(new THREE.Vector2(0, 0)); }
+    // Cut the canyons out of the ground with a mask: white where there is no ground.
+    // Drawn a little narrower than the canyon, so the ground's edge hangs over the top of the walls.
+    const all = holes.flatMap((c) => c.samples);
+    const pad = 80;
+    const x0 = Math.min(...all.map((p) => p.x)) - pad;
+    const z0 = Math.min(...all.map((p) => p.z)) - pad;
+    const sx = Math.max(...all.map((p) => p.x)) + pad - x0;
+    const sz = Math.max(...all.map((p) => p.z)) + pad - z0;
+    const W = 2048;
+    const H = 2048;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const g = canvas.getContext('2d');
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, W, H);
+    g.fillStyle = '#fff';
+    for (const p of all) {
+      g.beginPath();
+      g.ellipse(((p.x - x0) / sx) * W, ((p.z - z0) / sz) * H, ((p.hw - 1.2) / sx) * W, ((p.hw - 1.2) / sz) * H, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+    const mask = new THREE.CanvasTexture(canvas);
+    mask.generateMipmaps = false;
+    mask.minFilter = THREE.LinearFilter;
+    mask.flipY = false;
     material.onBeforeCompile = (shader) => {
-      shader.uniforms.uHoles = { value: rects };
-      shader.uniforms.uSizes = { value: sizes };
+      shader.uniforms.uMask = { value: mask };
+      shader.uniforms.uMaskBox = { value: new THREE.Vector4(x0, z0, sx, sz) };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec2 vGround;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = (modelMatrix * vec4(position, 1.0)).xz;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vGround;\nuniform vec4 uHoles[8];\nuniform vec2 uSizes[8];')
+        .replace('#include <common>', '#include <common>\nvarying vec2 vGround;\nuniform sampler2D uMask;\nuniform vec4 uMaskBox;')
         .replace('void main() {', `void main() {
-          for (int i = 0; i < 8; i++) {
-            vec2 d = vGround - uHoles[i].xy;
-            vec2 t = uHoles[i].zw;
-            if (abs(dot(d, t)) < uSizes[i].x && abs(dot(d, vec2(-t.y, t.x))) < uSizes[i].y) discard;
-          }`);
+          vec2 mUv = (vGround - uMaskBox.xy) / uMaskBox.zw;
+          if (all(greaterThan(mUv, vec2(0.0))) && all(lessThan(mUv, vec2(1.0))) && texture2D(uMask, mUv).r > 0.5) discard;`);
     };
   }
   const ground = new THREE.Mesh(geo, material);
@@ -905,13 +902,15 @@ function scatter(track, near, box, biome, holes) {
   }
   // Palms and rocks down on the canyon floors, beside the river.
   for (const c of holes) {
-    for (let i = 0; i < 70; i++) {
-      const u = (rnd() * 2 - 1) * c.across * 0.9;
-      const v = (rnd() < 0.5 ? -1 : 1) * (7 + rnd() * (c.along * 0.6 - 7));
-      if (Math.abs(v) < 8) continue;
+    const count = Math.round(c.length / 9);
+    for (let i = 0; i < count; i++) {
+      const p = c.samples[Math.floor(rnd() * c.samples.length)];
+      const room = p.hw - Math.min(p.hw * 0.35, 18) - 3;
+      const u = (rnd() < 0.5 ? -1 : 1) * (9 + rnd() * Math.max(0, room - 9));
+      if (room < 10) continue;
       items.push({
         name: rnd() < 0.55 ? 'tree_palm' : rnd() < 0.6 ? 'rock' : 'bush', variant: Math.floor(rnd() * 5),
-        x: c.x + c.tx * v - c.tz * u, y: -c.depth, z: c.z + c.tz * v + c.tx * u,
+        x: p.x - p.tz * u, y: -c.depth, z: p.z + p.tx * u,
         turn: rnd() * 6.3, scale: 0.9 + rnd() * 0.8, tint: Math.floor(rnd() * 12),
       });
     }
@@ -919,53 +918,57 @@ function scatter(track, near, box, biome, holes) {
   return items;
 }
 
-// The canyon under a jump: layered rock walls, a sunny floor and a river.
-function buildCanyon(c, props) {
+// A canyon: layered rock walls all the way round, a sunny floor and a winding river.
+function buildCanyon(c) {
   const group = new THREE.Group();
   const layers = ['#e2573b', '#f0763f', '#ffb15a', '#c94a4a', '#ff8f4a', '#d9603f'].map((h) => new THREE.Color(h));
-  const ALONG = 70; // segments along the canyon
+  const S = c.samples;
   const DOWN = 12; // segments down each wall
-  const shelf = Math.min(c.along * 0.35, 18); // how far the walls lean in at the bottom
-  // Local coordinates: u along the canyon (across the road), v along the road, y up.
-  const place = (u, v, y) => [c.x + c.tx * v - c.tz * u, y, c.z + c.tz * v + c.tx * u];
+  // The rim as one closed loop: down the left side, round the far end, back up the right, round the start.
+  // in: the way into the canyon from that point.
+  const rim = [];
+  const CAP = 10;
+  S.forEach((p) => rim.push({ x: p.x - p.tz * p.hw, z: p.z + p.tx * p.hw, ix: p.tz, iz: -p.tx, hw: p.hw }));
+  const cap = (p, sign) => {
+    for (let k = 1; k < CAP; k++) {
+      const a = (Math.PI * k) / CAP;
+      // from the left normal, round through the tangent (or back against it), to the right normal
+      const dx = -p.tz * sign * Math.cos(a) + p.tx * sign * Math.sin(a);
+      const dz = p.tx * sign * Math.cos(a) + p.tz * sign * Math.sin(a);
+      rim.push({ x: p.x + dx * p.hw, z: p.z + dz * p.hw, ix: -dx, iz: -dz, hw: p.hw });
+    }
+  };
+  cap(S[S.length - 1], 1);
+  for (let i = S.length - 1; i >= 0; i--) {
+    const p = S[i];
+    rim.push({ x: p.x + p.tz * p.hw, z: p.z - p.tx * p.hw, ix: -p.tz, iz: p.tx, hw: p.hw });
+  }
+  cap(S[0], -1);
+  let run = 0;
   const pos = [];
   const col = [];
-  const tri = (a, b, d, ca, cb, cd) => { pos.push(...a, ...b, ...d); col.push(...ca, ...cb, ...cd); };
-  for (const s of [-1, 1]) {
-    const grid = [];
-    for (let i = 0; i <= ALONG; i++) {
-      const u = -c.across + (2 * c.across * i) / ALONG;
-      const row = [];
-      for (let k = 0; k <= DOWN; k++) {
-        const t = k / DOWN;
-        const y = -c.depth * t;
-        const jag = k === 0 ? 0 : (valueNoise(u / 14 + s * 5, y / 6) - 0.3) * 6 * Math.sin(Math.PI * Math.min(1, t * 1.2));
-        const v = s * (c.along - shelf * t ** 1.4 - jag);
-        const lc = layers[Math.floor((y / -c.depth) * 9 + valueNoise(u / 60, s) * 2) % layers.length];
-        const dark = 1 - 0.6 * t; // deeper is darker, so the drop reads from above
-        row.push([place(u, v, y), [lc.r * dark, lc.g * dark, lc.b * (dark * 0.9 + 0.1)]]);
-      }
-      grid.push(row);
+  const grid = rim.map((r, i) => {
+    if (i) run += Math.hypot(r.x - rim[i - 1].x, r.z - rim[i - 1].z);
+    const shelf = Math.min(r.hw * 0.35, 18); // how far the walls lean in at the bottom
+    const row = [];
+    for (let k = 0; k <= DOWN; k++) {
+      const t = k / DOWN;
+      const y = k === 0 ? 0.05 : -c.depth * t;
+      const jag = k === 0 ? 0 : (valueNoise(run / 14, y / 6) - 0.3) * 6 * Math.sin(Math.PI * Math.min(1, t * 1.2));
+      const inward = shelf * t ** 1.4 + jag;
+      const lc = layers[Math.floor(t * 9 + valueNoise(run / 60, 3) * 2) % layers.length];
+      const dark = 1 - 0.6 * t; // deeper is darker, so the drop reads from above
+      row.push([[r.x + r.ix * inward, y, r.z + r.iz * inward], [lc.r * dark, lc.g * dark, lc.b * (dark * 0.9 + 0.1)]]);
     }
-    for (let i = 0; i < ALONG; i++) {
-      for (let k = 0; k < DOWN; k++) {
-        const [a, ca] = grid[i][k];
-        const [b, cb] = grid[i + 1][k];
-        const [d, cd] = grid[i][k + 1];
-        const [e, ce] = grid[i + 1][k + 1];
-        tri(a, b, d, ca, cb, cd);
-        tri(b, e, d, cb, ce, cd);
-      }
+    return row;
+  });
+  for (let i = 0; i < grid.length; i++) {
+    const A = grid[i];
+    const B = grid[(i + 1) % grid.length];
+    for (let k = 0; k < DOWN; k++) {
+      pos.push(...A[k][0], ...B[k][0], ...A[k + 1][0], ...B[k][0], ...B[k + 1][0], ...A[k + 1][0]);
+      col.push(...A[k][1], ...B[k][1], ...A[k + 1][1], ...B[k][1], ...B[k + 1][1], ...A[k + 1][1]);
     }
-  }
-  // End walls, so you cannot see out of the canyon's sides.
-  for (const s of [-1, 1]) {
-    const u = s * c.across;
-    const top = [place(u, -c.along, 0), place(u, c.along, 0)];
-    const bot = [place(u, -c.along + shelf, -c.depth), place(u, c.along - shelf, -c.depth)];
-    const k = [layers[0].r, layers[0].g, layers[0].b];
-    tri(top[0], top[1], bot[0], k, k, k);
-    tri(top[1], bot[1], bot[0], k, k, k);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -975,16 +978,89 @@ function buildCanyon(c, props) {
   walls.receiveShadow = walls.castShadow = true;
   group.add(walls);
 
-  const floorW = (c.along - shelf) * 2;
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(floorW, c.across * 2),
-    new THREE.MeshStandardMaterial({ color: '#8a4a2a', roughness: 1 }));
-  const river = new THREE.Mesh(new THREE.PlaneGeometry(12, c.across * 2),
-    new THREE.MeshStandardMaterial({ color: '#00b4ff', roughness: 0.08, metalness: 0.1, emissive: '#0077ff', emissiveIntensity: 0.35 }));
-  for (const [m, y] of [[floor, -c.depth + 0.02], [river, -c.depth + 0.3]]) {
-    m.rotation.set(-Math.PI / 2, 0, Math.atan2(c.tx, c.tz) + Math.PI / 2);
-    m.position.set(c.x, y, c.z);
+  // Floor and river: ribbons along the middle. The floor runs on past the ends, out of sight under the ground.
+  const ribbon = (half, y, trim, material) => {
+    const v = [];
+    const idx = [];
+    const ext = [
+      { ...S[0], x: S[0].x - S[0].tx * trim, z: S[0].z - S[0].tz * trim },
+      ...S,
+      { ...S[S.length - 1], x: S[S.length - 1].x + S[S.length - 1].tx * trim, z: S[S.length - 1].z + S[S.length - 1].tz * trim },
+    ];
+    ext.forEach((p, i) => {
+      const w = Math.min(half, p.hw);
+      v.push(p.x - p.tz * w, y, p.z + p.tx * w, p.x + p.tz * w, y, p.z - p.tx * w);
+      if (i) idx.push(2 * i - 2, 2 * i, 2 * i - 1, 2 * i - 1, 2 * i, 2 * i + 1);
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, material);
+    m.material.side = THREE.DoubleSide;
     m.receiveShadow = true;
-    group.add(m);
+    return m;
+  };
+  group.add(ribbon(200, -c.depth + 0.02, 40, new THREE.MeshStandardMaterial({ color: '#8a4a2a', roughness: 1 })));
+  group.add(ribbon(6, -c.depth + 0.3, -8, new THREE.MeshStandardMaterial({ color: '#00b4ff', roughness: 0.08, metalness: 0.1, emissive: '#0077ff', emissiveIntensity: 0.35 })));
+  return group;
+}
+
+// A steel arch bridge where the road crosses a canyon on the level.
+function buildBridge(track, b, c) {
+  const group = new THREE.Group();
+  const red = new THREE.MeshStandardMaterial({ color: '#ff2d55', roughness: 0.35, metalness: 0.3 });
+  const deckMat = new THREE.MeshStandardMaterial({ color: '#5a4a5e', roughness: 0.8 });
+  const from = b.from - 8;
+  const to = b.to + 8;
+  const span = to - from;
+  const depth = c ? c.depth : 45;
+  // The deck: a thick slab under the road
+  const steps = Math.ceil(span / 3);
+  const v = [];
+  const idx = [];
+  const half = WALL + 0.6;
+  for (let i = 0; i <= steps; i++) {
+    const p = track.pointAt(from + (span * i) / steps);
+    for (const [side, y] of [[-half, -0.02], [half, -0.02], [half, -2.2], [-half, -2.2]]) v.push(p.x + p.rx * side, y, p.z + p.rz * side);
+    if (i) {
+      const a = (i - 1) * 4;
+      const n = i * 4;
+      for (let k = 0; k < 4; k++) {
+        const k2 = (k + 1) % 4;
+        idx.push(a + k, n + k, a + k2, a + k2, n + k, n + k2);
+      }
+    }
+  }
+  const deck = new THREE.BufferGeometry();
+  deck.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  deck.setIndex(idx);
+  deck.computeVertexNormals();
+  const slab = new THREE.Mesh(deck, deckMat);
+  slab.material.side = THREE.DoubleSide;
+  slab.castShadow = slab.receiveShadow = true;
+  group.add(slab);
+  // Two arches under the deck, springing from the walls, with struts up to the deck
+  const rise = Math.min(depth * 0.6, span * 0.35);
+  for (const side of [-half + 1, half - 1]) {
+    const pts = [];
+    for (let i = 0; i <= 24; i++) {
+      const u = i / 24;
+      const p = track.pointAt(from + 8 + (span - 16) * u);
+      pts.push(new THREE.Vector3(p.x + p.rx * side, -2.2 - rise + rise * Math.sin(Math.PI * u), p.z + p.rz * side));
+    }
+    const arch = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.9, 8), red);
+    arch.castShadow = true;
+    group.add(arch);
+    for (let i = 2; i <= 22; i += 2) {
+      const a = pts[i];
+      const h = -2.2 - a.y;
+      if (h < 0.6) continue;
+      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, h, 6), red);
+      strut.position.set(a.x, a.y + h / 2, a.z);
+      strut.castShadow = true;
+      group.add(strut);
+    }
   }
   return group;
 }

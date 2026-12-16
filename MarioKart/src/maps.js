@@ -24,6 +24,24 @@ const arc = (cx, cz, r, from, to, step = 18) => {
   });
 };
 
+// Sky Canyon's great canyon: a meander west to east, its half width growing towards the east.
+const canyonZ = (x) => 650 + 100 * Math.sin(x / 150);
+const lerpTable = (table, v) => {
+  for (let i = 1; i < table.length; i++) {
+    if (v <= table[i][0]) {
+      const [a, wa] = table[i - 1];
+      const [b, wb] = table[i];
+      const t = Math.max(0, (v - a) / (b - a));
+      return wa + (wb - wa) * t * t * (3 - 2 * t);
+    }
+  }
+  return table[table.length - 1][1];
+};
+const CANYON_W = [[-640, 8], [-560, 34], [-236, 43], [0, 48], [236, 50], [500, 40], [707, 30], [1000, 38], [1250, 26], [1340, 8]];
+const canyonW = (x) => lerpTable(CANYON_W, x);
+const CANYON = Array.from({ length: 67 }, (_, i) => -640 + i * 30);
+
+
 export const BUILT_IN = [
   {
     id: 'loop',
@@ -55,44 +73,43 @@ export const BUILT_IN = [
     ],
   },
   {
-    // Big and dramatic: long straights, switchback hairpins, mega jumps and two cliffs to glide off.
+    // One great winding canyon anchors the map. The road jumps it once, swings along its north side
+    // to a teardrop hairpin, plunges back over it on a bridge, wraps round its east tip, and comes
+    // home past a cliff, a dash to the canyon's lip with a hairpin on the edge, and a wavy road with curving jumps.
     id: 'skyway',
     name: 'Sky Canyon Rally',
     biome: 'canyon',
+    canyons: [{ points: CANYON.map((x) => [x, canyonZ(x), canyonW(x)]) }],
+    // Free-flowing points: the spline through them does the curving. The only straight runs are
+    // the two crossings, which meet the canyon head on.
     points: [
-      ...line([0, -100], [0, 940]),
-      ...arc(40, 940, 40, 180, 0), // hairpin 1
-      ...line([80, 940], [160, 600]),
-      ...arc(260, 600, 100, 180, 270), // sweep onto the canyon straight
-      ...line([260, 500], [1100, 500]),
-      ...arc(1100, 620, 120, -90, 0), // turn north
-      ...line([1220, 620], [1220, 1100]),
-      ...arc(1190, 1100, 30, 0, 180), // switchback hairpins
-      ...line([1160, 1100], [1160, 900]),
-      ...arc(1130, 900, 30, 0, -180),
-      ...line([1100, 900], [1100, 1250]),
-      ...arc(1000, 1250, 100, 0, 90), // turn west
-      ...line([1000, 1350], [700, 1350]),
-      ...arc(700, 1280, 70, 90, 150, 20), // S-bends
-      ...arc(580, 1350, 70, -30, -150, 20),
-      ...arc(460, 1280, 70, 30, 90, 20),
-      ...line([460, 1350], [-160, 1350]),
-      ...arc(-160, 1250, 100, 90, 180), // turn south
-      ...line([-260, 1250], [-260, -100]),
-      ...arc(-130, -100, 130, 180, 360), // big U back to the start
+      [-740, 40], [-690, 140], [-640, 240], // start
+      [-540, 310], [-420, 330], [-300, 360], [-245, 410], [-236, 460],
+      [-236, 520], [-236, 600], [-234, 680], // the canyon jump
+      [-215, 770], [-150, 840], [-40, 870], [90, 880], [230, 905],
+      [370, 960], [480, 1050], [570, 1150], [640, 1195], [700, 1160], // the teardrop hairpin
+      [712, 1060], [708, 960], [707, 820], [707, 700], [707, 600], [707, 500], [710, 400], // down, over the bridge
+      [760, 310], [880, 280], [1040, 370], [1220, 480], [1390, 570],
+      [1470, 690], [1430, 800], [1330, 860], // round the east tip
+      [1380, 960], [1520, 990], [1640, 900], [1690, 760], [1690, 600], [1690, 440], // the long run south
+      [1650, 280], [1540, 120], [1400, 30], [1250, -10], [1060, -50], [950, -78], // home: the cliff...
+      [880, -62], [835, -18], [775, 80], [690, 220], [605, 360], [545, 458], // ...flat out into the middle...
+      [505, 525], [460, 572], [415, 568], [392, 520], // ...hairpin on the canyon's lip...
+      [375, 420], [335, 290], [295, 160], [250, 20], // ...and straight back out
+      [100, -140], [-40, -105], [-240, -165], // ...and the waves
+      [-430, -110], [-600, -60], [-720, -40],
     ],
-    loops: [{ near: [0, 140] }, { near: [1010, 500] }],
-    // Five huge ones: four jumps over river canyons, each wider than the last, and a cliff to glide off.
+    loops: [{ near: [-680, 160] }, { near: [707, 1000] }],
+    bridges: [{ near: [707, 550] }],
+    // The canyon jump, a cliff, a mega ramp and jumps that curve with the road.
     ramps: [
-      { near: [0, 400], type: 'canyon', gap: 80 },
-      { near: [430, 500], type: 'cliff', height: 16, length: 300 },
-      { near: [1220, 660], type: 'canyon', gap: 95, height: 14, landHeight: 6 },
-      { near: [400, 1350], type: 'canyon', gap: 110, launch: 55, height: 18, landHeight: 6 },
-      { near: [-260, 1030], type: 'canyon', gap: 130, launch: 70, height: 22, landHeight: 6, depth: 60 },
-      // Curved jumps round the big sweeping corners
-      { near: [190, 530], type: 'curve' },
-      { near: [1180, 530], type: 'curve' },
-      { near: [-220, -190], type: 'curve' },
+      { near: [-236, 550], type: 'canyon', launch: 50, height: 15, landHeight: 6 },
+      { near: [1690, 720], type: 'mega' },
+      { near: [1460, 60], type: 'cliff', height: 16, length: 300 },
+      { near: [1470, 690], type: 'curve' },
+      { near: [800, 40], type: 'mega' },
+      { near: [100, -140], type: 'curve' },
+      { near: [-240, -165], type: 'curve' },
     ],
   },
 ];

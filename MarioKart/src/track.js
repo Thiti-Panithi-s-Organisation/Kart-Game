@@ -38,7 +38,58 @@ function spline(a, b, c, d, t) {
     + (3 * b - a - 3 * c + d) * t * t * t);
 }
 
-export function createTrack({ points, ramps, loops, pads }) {
+// Canyons: winding gorges a map can lay across the land, as { points: [[x, z, halfWidth], ...], depth }
+// along the middle. The road jumps one wherever it crosses. Used by the physics and the graphics.
+const CANYON_STEP = 6;
+const CELL = 60;
+export function makeCanyon({ points, depth = RAMP_TYPES.canyon.depth }) {
+  const pts = points.map(([x, z, w = 40]) => [x, z, w]);
+  const ext = [pts[0], ...pts, pts[pts.length - 1]];
+  const raw = [];
+  for (let i = 1; i < ext.length - 2; i++) {
+    const [a, b, c, d] = [ext[i - 1], ext[i], ext[i + 1], ext[i + 2]];
+    const n = Math.max(1, Math.ceil(Math.hypot(c[0] - b[0], c[1] - b[1]) / CANYON_STEP));
+    for (let k = 0; k < n; k++) raw.push([0, 1, 2].map((j) => spline(a[j], b[j], c[j], d[j], k / n)));
+  }
+  raw.push(pts[pts.length - 1]);
+  let s = 0;
+  const samples = raw.map(([x, z, hw], i) => {
+    const a = raw[Math.max(0, i - 1)];
+    const b = raw[Math.min(raw.length - 1, i + 1)];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    if (i) s += Math.hypot(x - raw[i - 1][0], z - raw[i - 1][1]);
+    return { x, z, s, hw: Math.max(4, hw), tx: (b[0] - a[0]) / len, tz: (b[1] - a[1]) / len };
+  });
+  const grid = new Map();
+  const cellKey = (i, j) => i * 65536 + j;
+  samples.forEach((p) => {
+    const k = cellKey(Math.floor(p.x / CELL), Math.floor(p.z / CELL));
+    if (!grid.has(k)) grid.set(k, []);
+    grid.get(k).push(p);
+  });
+  // How far a spot is from the middle line, and the canyon's half width there.
+  function dist(x, z) {
+    const ci = Math.floor(x / CELL);
+    const cj = Math.floor(z / CELL);
+    let best = { d: Infinity, hw: 0, p: null };
+    for (let i = ci - 2; i <= ci + 2; i++) {
+      for (let j = cj - 2; j <= cj + 2; j++) {
+        for (const p of grid.get(cellKey(i, j)) || []) {
+          const d = Math.hypot(x - p.x, z - p.z);
+          if (d < best.d) best = { d, hw: p.hw, p };
+        }
+      }
+    }
+    return best;
+  }
+  const inside = (x, z, margin = 0) => {
+    const { d, hw } = dist(x, z);
+    return d < hw + margin;
+  };
+  return { samples, depth, length: s, dist, inside };
+}
+
+export function createTrack({ points, ramps, loops, pads, canyons, bridges }) {
   const n = points.length;
   const samples = [];
   for (let i = 0; i < n; i++) {
@@ -205,6 +256,69 @@ export function createTrack({ points, ramps, loops, pads }) {
     ramps = ramps.map((r) => (typeof r === 'number' ? rampAt(r) : rampAt(place(r), r.type, r)))
       .sort((a, b) => a.at - b.at);
   }
+  // A canyon jump fits itself to the canyon it crosses: the launch ends at the near rim and the
+  // landing starts at the far one. Maps without canyons get a straight one under each jump.
+  canyons = (canyons || []).map(makeCanyon);
+  const wrap = (at) => ((at % length) + length) % length;
+  // The stretch of road inside a canyon nearest a spot, as metres before (start) and after (end) it.
+  function crossing(at) {
+    let best = null;
+    let run = null;
+    for (let d = -400; d <= 400; d += 1) {
+      const p = pointAt(wrap(at + d));
+      const c = canyons.findIndex((k) => k.inside(p.x, p.z));
+      if (c >= 0 && run && run.c === c) run.end = d;
+      else if (c >= 0) run = { c, start: d, end: d };
+      else run = null;
+      if (run && (!best || Math.abs((run.start + run.end) / 2) < Math.abs((best.start + best.end) / 2))) best = { ...run };
+    }
+    return best;
+  }
+  function fitCanyon(r) {
+    const best = crossing(r.at);
+    if (best) {
+      r.gap = best.end - best.start + 4;
+      r.at = wrap(r.at + best.start - 2 - r.launch);
+      r.canyon = best.c;
+    } else {
+      const p = pointAt(wrap(r.at + r.launch + r.gap / 2));
+      let across = 220; // stop well short of any other stretch of road
+      for (let at = 0; at < length; at += 4) {
+        const d = Math.abs(wrap(at - r.at - r.launch - r.gap / 2 + length / 2) - length / 2);
+        if (d < r.gap / 2 + r.launch + 40) continue;
+        const q = pointAt(at);
+        if (Math.abs((q.x - p.x) * p.tx + (q.z - p.z) * p.tz) > r.gap / 2 + 30) continue;
+        across = Math.min(across, Math.abs((q.x - p.x) * p.rx + (q.z - p.z) * p.rz) - 30);
+      }
+      across = Math.max(across, 40);
+      const w = r.gap / 2 + 1;
+      canyons.push(makeCanyon({ depth: r.depth,
+        points: [-1, -0.97, 0.97, 1].map((k) => [p.x + p.rx * across * k, p.z + p.rz * across * k, Math.abs(k) === 1 ? w * 0.4 : w]) }));
+      r.canyon = canyons.length - 1;
+    }
+    r.length = r.launch + r.gap + r.land;
+    r.depth = canyons[r.canyon].depth;
+  }
+  if (ramps) {
+    ramps.filter((r) => r.type === 'canyon').forEach(fitCanyon);
+    ramps.sort((a, b) => a.at - b.at);
+  }
+  // Bridges: where the road crosses a canyon on the level.
+  bridges = (bridges || []).map((b) => {
+    const at = place(b);
+    const c = crossing(at);
+    return c ? { from: wrap(at + c.start), to: wrap(at + c.end), canyon: c.c } : null;
+  }).filter(Boolean);
+  // Road that runs over a canyon anywhere but on a jump or a bridge: the map needs moving.
+  for (let at = 0; at < length; at += 5) {
+    const p = pointAt(at);
+    if (canyons.some((c) => c.inside(p.x, p.z, WALL + 2))
+      && !(ramps || []).some((r) => r.type === 'canyon' && at > r.at - 30 && at < r.at + r.length + 30)
+      && !bridges.some((b) => at > b.from - 40 && at < b.to + 40)) {
+      console.warn(`Road runs into a canyon at ${Math.round(at)} m (${Math.round(p.x)}, ${Math.round(p.z)})`);
+      break;
+    }
+  }
   loops = loops && loops.map((l) => (typeof l === 'number' ? l : place(l)));
   loops = loops || findLoops();
   ramps = ramps || findRamps();
@@ -228,6 +342,6 @@ export function createTrack({ points, ramps, loops, pads }) {
   pads = pads.filter((p) => p.at > 0).sort((a, b) => a.at - b.at);
 
   return {
-    samples, length, ramps, loops, pads, nearest, pointAt, groundAt, loopPoint, funnelAt,
+    samples, length, ramps, loops, pads, canyons, bridges, nearest, pointAt, groundAt, loopPoint, funnelAt,
   };
 }
