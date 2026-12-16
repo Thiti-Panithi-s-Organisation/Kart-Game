@@ -142,6 +142,9 @@ const LOOK_ROWS = [
   { key: 'eyes', title: 'Eyes', box: 'driverLooks', driver: true },
   { key: 'hat', title: 'Hat', box: 'driverLooks', driver: true },
   { key: 'hatColor', title: 'Hat colour', box: 'driverLooks', driver: true },
+  { key: 'mouth', title: 'Mouth', box: 'driverLooks', driver: true },
+  { key: 'outfit', title: 'Outfit', box: 'driverLooks', driver: true },
+  { key: 'outfitColor', title: 'Outfit colour', box: 'driverLooks', driver: true },
   { key: 'paint', title: 'Paint', box: 'paintLooks' },
   { key: 'trim', title: 'Trim', box: 'paintLooks' },
 ];
@@ -192,7 +195,7 @@ export function createGarage(onDone) {
   $('driverLooks').replaceChildren();
   $('paintLooks').replaceChildren();
   const looks = Object.fromEntries(LOOK_ROWS.map((r) => [r.key, lookRow(r)]));
-  const rows = [looks.body, looks.skin, looks.eyes, looks.hat, looks.hatColor,
+  const rows = [looks.body, looks.skin, looks.eyes, looks.hat, looks.hatColor, looks.mouth, looks.outfit, looks.outfitColor,
     partRow('vehicle'), looks.paint, looks.trim, partRow('engine'), partRow('wheels'), partRow('glider')];
   let row = 0; // the row the controller is on
 

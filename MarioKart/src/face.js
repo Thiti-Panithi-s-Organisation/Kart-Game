@@ -49,6 +49,15 @@ const EYES = {
   },
 };
 
+const MOUTHS = {
+  smile(ctx) { ctx.beginPath(); ctx.arc(0, 0.3, 0.22, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke(); },
+  frown(ctx) { ctx.beginPath(); ctx.arc(0, 0.62, 0.2, 1.2 * Math.PI, 1.8 * Math.PI); ctx.stroke(); },
+  flat(ctx) { ctx.beginPath(); ctx.moveTo(-0.15, 0.47); ctx.lineTo(0.15, 0.47); ctx.stroke(); },
+  grin(ctx) { ctx.fillStyle = '#5a1f2e'; ctx.beginPath(); ctx.arc(0, 0.36, 0.24, 0, Math.PI); ctx.fill(); },
+  ooh(ctx) { ctx.fillStyle = '#5a1f2e'; ctx.beginPath(); ctx.ellipse(0, 0.48, 0.1, 0.13, 0, 0, Math.PI * 2); ctx.fill(); },
+  none() {},
+};
+
 // top: y of the top of the head.
 const HATS = {
   antenna(ctx, c, top) {
@@ -115,6 +124,8 @@ export function drawFace(ctx, look, x, y, size) {
   ctx.strokeStyle = INK;
   ctx.stroke();
   (EYES[look.eyes] || EYES.one)(ctx, skin);
+  ctx.strokeStyle = INK; ctx.lineWidth = 0.09; ctx.lineCap = 'round';
+  (MOUTHS[look.mouth] || MOUTHS.smile)(ctx);
   const top = look.body === 'cube' ? -0.82 : look.body === 'round' ? -0.78 : -0.95;
   (HATS[look.hat] || HATS.none)(ctx, accent, top);
   ctx.restore();

@@ -23,7 +23,8 @@ change (striped green for a gain, red for a loss). The same points decide how th
 
 The garage starts with your driver: a name, a body (Blob, Bean, Cube, Round), a skin colour, eyes
 (one, two, three, a visor, sleepy, grumpy or specs) and a hat (antenna, cap, beanie, crown, horns,
-propeller, headphones, bow, sprout or nothing) in any
+propeller, headphones, bow, sprout or nothing), a mouth, and an outfit (jersey, puffer, overalls,
+dress, scarf, robot, hoodie, cardigan, apron or nothing) in any colour in any
 colour. Under the vehicles you can repaint it: a main colour and a trim colour, or keep it as built.
 **Surprise me** picks everything at random and keeps your name. The look is only for show; it does
 not change the stats.
@@ -34,7 +35,8 @@ came from someone else, so a strange or broken message still builds a normal rac
 
 ## Drivers
 
-Nine drivers of our own, each with a look, a short bio, a few traits, things they say, and their own
+Nine drivers of our own, proper little cartoon characters (a head with a face, a body in an outfit,
+arms with elbows and mitten hands, legs with knees and shoes), each with a look, a short bio, a few traits, things they say, and their own
 moves: an idle, a move when you pick them, a victory dance, and how they sit and react in the kart
 (leaning into corners, a cheer on a boost, a dizzy shake when hit, a wave at the finish).
 

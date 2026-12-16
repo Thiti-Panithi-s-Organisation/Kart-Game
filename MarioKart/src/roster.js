@@ -24,7 +24,7 @@ export const ROSTER = [
     bio: 'The very first Wobble Racer. Has never read the rules, wins anyway, and still cannot explain how.',
     traits: ['Cheerful', 'Clumsy', 'Lucky'],
     color: 'lilac',
-    look: { body: 'blob', skin: 'lilac', eyes: 'one', hat: 'antenna', hatColor: 'sun', paint: 'stock', trim: 'stock' },
+    look: { body: 'blob', skin: 'lilac', eyes: 'one', hat: 'antenna', hatColor: 'sun', paint: 'stock', trim: 'stock', mouth: 'smile', outfit: 'jersey', outfitColor: 'tomato' },
     moves: { idle: 'bounce', select: 'jump', victory: 'wobbleDance', race: { style: 'happy', lean: 1, bob: 1 } },
     lines: {
       select: ['Wheee! Me again!', 'Wobble wobble!'],
@@ -43,7 +43,7 @@ export const ROSTER = [
     bio: 'Grew a third eye from worrying so much and now watches the road, the mirrors and the sky at once. Drives fastest when scared, which is always.',
     traits: ['Nervous', 'Watchful', 'Quick'],
     color: 'sky',
-    look: { body: 'round', skin: 'sky', eyes: 'three', hat: 'propeller', hatColor: 'sun', paint: 'sky', trim: 'cream' },
+    look: { body: 'round', skin: 'sky', eyes: 'three', hat: 'propeller', hatColor: 'sun', paint: 'sky', trim: 'cream', mouth: 'ooh', outfit: 'puffer', outfitColor: 'tangerine' },
     moves: { idle: 'fidget', select: 'startle', victory: 'disbeliefSpin', race: { style: 'tense', lean: 0.6, bob: 1.4 } },
     lines: {
       select: ['M-me? Oh no. Okay!', 'I checked my tyres nine times.'],
@@ -62,7 +62,7 @@ export const ROSTER = [
     bio: 'Square, red and grumpy before breakfast. Builds walls for a living and knits tiny jumpers for snails in secret. Do not mention the jumpers.',
     traits: ['Gruff', 'Tough', 'Secretly kind'],
     color: 'tomato',
-    look: { body: 'cube', skin: 'tomato', eyes: 'grumpy', hat: 'horns', hatColor: 'cream', paint: 'ink', trim: 'tomato' },
+    look: { body: 'cube', skin: 'tomato', eyes: 'grumpy', hat: 'horns', hatColor: 'cream', paint: 'ink', trim: 'tomato', mouth: 'frown', outfit: 'overalls', outfitColor: 'ocean' },
     moves: { idle: 'footTap', select: 'flex', victory: 'stompFlex', race: { style: 'charge', lean: 1.6, bob: 0.5 } },
     lines: {
       select: ['Hmph. Fine.', 'Out of my way.'],
@@ -81,7 +81,7 @@ export const ROSTER = [
     bio: 'Rules a small kingdom of orange trees. Races because a lady must have a hobby, and stops for tea on lap two whether she is winning or not.',
     traits: ['Posh', 'Proud', 'Polite... mostly'],
     color: 'tangerine',
-    look: { body: 'round', skin: 'tangerine', eyes: 'two', hat: 'crown', hatColor: 'sun', paint: 'grape', trim: 'sun' },
+    look: { body: 'round', skin: 'tangerine', eyes: 'two', hat: 'crown', hatColor: 'sun', paint: 'grape', trim: 'sun', mouth: 'smile', outfit: 'dress', outfitColor: 'grape' },
     moves: { idle: 'prim', select: 'curtsy', victory: 'royalWave', race: { style: 'upright', lean: 0.4, bob: 0.4 } },
     lines: {
       select: ['One is delighted.', 'Do try to keep up, darlings.'],
@@ -100,7 +100,7 @@ export const ROSTER = [
     bio: 'The most relaxed bean alive. Once fell asleep at the start line and woke up in first place. Nobody knows how. Noodle does not care.',
     traits: ['Sleepy', 'Chill', 'Unbothered'],
     color: 'lime',
-    look: { body: 'bean', skin: 'lime', eyes: 'sleepy', hat: 'beanie', hatColor: 'grape', paint: 'lime', trim: 'grape' },
+    look: { body: 'bean', skin: 'lime', eyes: 'sleepy', hat: 'beanie', hatColor: 'grape', paint: 'lime', trim: 'grape', mouth: 'flat', outfit: 'scarf', outfitColor: 'sky' },
     moves: { idle: 'doze', select: 'yawn', victory: 'lazyWave', race: { style: 'slouch', lean: 0.8, bob: 0.3 } },
     lines: {
       select: ['Mm? Oh. Sure.', 'Five more minutes...'],
@@ -119,7 +119,7 @@ export const ROSTER = [
     bio: 'A tidy little robot built to sort spanners, who found racing 87.3 percent more fun. Calculates every corner and still gets dizzy on loops.',
     traits: ['Logical', 'Precise', 'Curious'],
     color: 'slate',
-    look: { body: 'cube', skin: 'slate', eyes: 'visor', hat: 'antenna', hatColor: 'sky', paint: 'slate', trim: 'sky' },
+    look: { body: 'cube', skin: 'slate', eyes: 'visor', hat: 'antenna', hatColor: 'sky', paint: 'slate', trim: 'sky', mouth: 'none', outfit: 'robot', outfitColor: 'sky' },
     moves: { idle: 'hover', select: 'salute', victory: 'robotDance', race: { style: 'rigid', lean: 0.5, bob: 0.2 } },
     lines: {
       select: ['UNIT SPROCKET: READY.', 'Racing mode: on.'],
@@ -138,7 +138,7 @@ export const ROSTER = [
     bio: 'Runs on fizzy pop and good vibes. Never takes the headphones off, never stops dancing, and talks to an audience that may or may not be there.',
     traits: ['Hyper', 'Show-off', 'Friendly'],
     color: 'pink',
-    look: { body: 'bean', skin: 'pink', eyes: 'two', hat: 'headphones', hatColor: 'mint', paint: 'pink', trim: 'mint' },
+    look: { body: 'bean', skin: 'pink', eyes: 'two', hat: 'headphones', hatColor: 'mint', paint: 'pink', trim: 'mint', mouth: 'grin', outfit: 'hoodie', outfitColor: 'mint' },
     moves: { idle: 'bop', select: 'spin', victory: 'backflip', race: { style: 'bouncy', lean: 1.2, bob: 1.6 } },
     lines: {
       select: ['Let\'s gooo!', 'Hi everyone! Hi! Hi!'],
@@ -157,7 +157,7 @@ export const ROSTER = [
     bio: 'Did stunts in the old movies, jumped eleven buses, and still beats her grandkids at everything. Keeps toffees in her glovebox and a rocket in her boot.',
     traits: ['Fearless', 'Wise', 'Cheeky'],
     color: 'cream',
-    look: { body: 'round', skin: 'cream', eyes: 'specs', hat: 'bow', hatColor: 'tomato', paint: 'tomato', trim: 'cream' },
+    look: { body: 'round', skin: 'cream', eyes: 'specs', hat: 'bow', hatColor: 'tomato', paint: 'tomato', trim: 'cream', mouth: 'smile', outfit: 'cardigan', outfitColor: 'pink' },
     moves: { idle: 'rock', select: 'thumbsUp', victory: 'fistPump', race: { style: 'tuck', lean: 1.4, bob: 0.6 } },
     lines: {
       select: ['Still got it, dearie.', 'Fetch my driving gloves.'],
@@ -176,7 +176,7 @@ export const ROSTER = [
     bio: 'A quiet gardener with a sprout that grows a little every lap. Talks to plants, never hurries, and takes the long way round the flowers.',
     traits: ['Gentle', 'Patient', 'Kind'],
     color: 'mint',
-    look: { body: 'blob', skin: 'mint', eyes: 'two', hat: 'sprout', hatColor: 'lime', paint: 'cream', trim: 'lime' },
+    look: { body: 'blob', skin: 'mint', eyes: 'two', hat: 'sprout', hatColor: 'lime', paint: 'cream', trim: 'lime', mouth: 'smile', outfit: 'apron', outfitColor: 'sun' },
     moves: { idle: 'sway', select: 'bow', victory: 'twirl', race: { style: 'calm', lean: 0.7, bob: 0.5 } },
     lines: {
       select: ['Hello! Let\'s grow.', 'I brought seeds for everyone.'],
