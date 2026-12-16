@@ -18,7 +18,8 @@
   body.players-4 .screen, body.players-3 .screen { font-size: 12px; }
   .race { top: 20px; left: 24px; }
   .lap { font-size: 1.78em; }
-  .who { font-size: 1.1em; }
+  .who { display: inline-block; font-size: 1.1em; padding: 1px 10px; border-radius: 10px; text-shadow: none; }
+  .who:empty { display: none; }
   .time { font-size: 1.33em; font-variant-numeric: tabular-nums; }
   .gauge { bottom: 18px; right: 28px; }
   #minimap { bottom: 104px; right: 24px; border-radius: 14px; background: #7cc99acc; box-shadow: 0 2px 0 #2d2a3a66; }
@@ -26,7 +27,7 @@
      over the line between them. Three: in the empty quarter. Four: in the middle, smaller. */
   body.players-2 #minimap { bottom: auto; right: auto; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.8); }
   body.players-3 #minimap { bottom: auto; right: auto; left: 75%; top: 75%; transform: translate(-50%, -50%); }
-  body.players-4 #minimap { bottom: auto; right: auto; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.7); }
+  body.players-4 #minimap { bottom: auto; right: auto; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.85); }
   /* Each split screen keeps its numbers along the window's outside edges, clear of the middle. */
   body.split .gauge { right: auto; left: 24px; }
   body.split .place { bottom: calc(18px + 1.3em); }
@@ -114,8 +115,18 @@
   .srow .about { grid-column: 3; font-size: 11px; color: #6b6478; text-align: center; }
   .srow .about:empty { display: none; }
   .srow .swatch { display: inline-block; width: 18px; height: 18px; border-width: 2px; }
-  .panel-player .stats { display: flex; flex-direction: column; gap: 3px; margin: 6px 6px 0; }
-  .panel-player .stats .track { flex-basis: 50%; }
+  .panel-player .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; margin: 6px 6px 0; }
+  .panel-player .stats .stat { font-size: 11px; }
+  .panel-player .stats .track { flex: 0 0 45%; }
+  .panel-player .stage { position: relative; }
+  .panel-player .bubble { position: absolute; top: 6px; left: 50%; transform: translateX(-50%) scale(.6); opacity: 0; max-width: 90%; padding: 6px 12px; border-radius: 14px; background: #fff; box-shadow: 0 2px 0 #2d2a3a33; font-size: 14px; text-align: center; transition: opacity .2s, transform .2s; pointer-events: none; }
+  .panel-player .bubble.on { opacity: 1; transform: translateX(-50%) scale(1); }
+  .panel-player .bio { font-size: 12px; color: #6b6478; margin: 0 6px 6px; min-height: 0; }
+  .panel-player .bio:empty { display: none; }
+  .panel-player .traits { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+  .panel-player .trait { padding: 1px 8px; border-radius: 8px; background: color-mix(in srgb, var(--player) 25%, #fff6e6); color: #2d2a3a; font-size: 11px; }
+  .srow.big .value { font-size: 18px; }
+  .srow[hidden] { display: none !important; }
   .panel-player .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
   .panel-player .ready { background: var(--player); font-size: 16px; }
   .panel-player.isReady .ready { background: #2d2a3a; }

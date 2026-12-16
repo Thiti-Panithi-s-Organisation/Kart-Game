@@ -12,7 +12,7 @@ motion blur and sharp shadows, for slower computers.
 
 ## Garage
 
-Build your racer from four parts: a **vehicle** (Go-Kart, Motorbike, Muscle Car, Monster Truck,
+On the vehicle screen, build your racer from four parts: a **vehicle** (Go-Kart, Motorbike, Muscle Car, Monster Truck,
 Race Car, Dune Buggy), an **engine** (Standard, V8, Twin Turbo, Electric, Rotary), **wheels**
 (Standard, Slicks, Off-road, Drift) and a **glider** (Leaf, Moth, Paper Plane, Umbrella, Delta Wing).
 Every part adds or takes points on eight stats: acceleration, top speed, handling, braking, grip,
@@ -21,11 +21,11 @@ change (striped green for a gain, red for a loss). The same points decide how th
 
 ## Your driver
 
-The garage starts with your driver: a name, a body (Blob, Bean, Cube, Round), a skin colour, eyes
+Pick **Custom** on the driver screen to make your own: a name, a body (Blob, Bean, Cube, Round), a skin colour, eyes
 (one, two, three, a visor, sleepy, grumpy or specs) and a hat (antenna, cap, beanie, crown, horns,
 propeller, headphones, bow, sprout or nothing) in any
-colour. Under the vehicles you can repaint it: a main colour and a trim colour, or keep it as built.
-**Surprise me** picks everything at random and keeps your name. The look is only for show; it does
+colour. On the vehicle screen you can repaint the kart: a main colour and a trim colour, or keep it
+as built. **Surprise me** makes a random custom driver and keeps your name. The look is only for show; it does
 not change the stats.
 
 The look is a small set of ids (`src/character.js`), saved on this computer and ready to send to
@@ -52,23 +52,32 @@ moves: an idle, a move when you pick them, a victory dance, and how they sit and
 
 Who they are is data in `src/roster.js` (no graphics, server-safe): only the driver's id is saved
 or sent, and `readCharacter()` turns an unknown id into a real one. `custom` is the driver you make
-in the garage. The models and moves are in `src/driver.js`: `buildCharacter(look, id)` stands one
+on the driver screen. The models and moves are in `src/driver.js`: `buildCharacter(look, id)` stands one
 on its own for the picker, `buildSeated` puts one in a kart. `src/face.js` draws any driver's face
 flat on a canvas, for the minimap and player tags.
 
+## Before a race
+
+1. **How many players?** Pick 1 to 4 with the stick or arrows and press Go. With more than one,
+   each player takes their controls in turn: Go (A) on a controller, **Space** for the left of the
+   keyboard (WASD, Space hops, Q drifts, E uses a power-up) or **Right Shift** for the right (the
+   arrows, Right Shift hops and drifts, / uses a power-up). Alone, you drive with anything.
+2. **Choose your driver.** A panel each, driven by your own controls: left and right pick a driver
+   (or your own custom one, with its name, body, skin, eyes and hat rows), Go moves down and readies
+   up, Brake goes back. Each driver stands on their own, shows their bio and traits, says something
+   when picked and celebrates when ready.
+3. **Choose your ride.** The same, for the vehicle, its paint and trim, engine, wheels and glider,
+   with the eight stat bars.
+4. **Vote for a map.** One vote each: move your own mark with your controls, Go votes, Brake takes
+   it back. When everyone has voted the winner is drawn (a tie is a lucky pick). Start or Enter
+   races with the votes so far.
+
 ## Split screen
 
-Up to four players on one computer, each with their own part of the screen, camera and numbers
-(lap, time, place, speed, power-up). Two players share it top and bottom; three or four get a
-quarter each. Player 1 builds their racer in the garage and drives with the keyboard and any
-controller nobody else has.
-
-Friends join on the map screen: press **Select** (Back, Share or −) on a controller, or
-**Right Shift** to drive with the arrow keys (Right Shift = hop and drift, / = power-up; player 1
-then keeps WASD, Space, Q and E). **Add player** does the same with the mouse. Each friend gets a
-random driver and parts: their power-up button (or **Shuffle**) picks new ones, and Select again
-(or **Leave**) leaves. Their racers are kept on this computer for next time. The race ends when
-everyone here has finished; Start or R races again.
+Each player gets their own part of the screen, camera and numbers (name, lap, time, place, speed,
+power-up). Two players sit side by side; three or four get a quarter each. The minimap shows every
+racer's face, ringed in their player colour. The race ends when everyone here has finished; Start
+or R races again, and M goes back to the players screen.
 
 Every kart throws its own sparks, dust and skid marks. More screens mean more to draw, so far
 scenery thins out sooner; press G for Low graphics on a slower computer.
@@ -102,14 +111,15 @@ A canyon jump sizes its gap to where the road crosses the canyon.
 | `src/kart.js` | Driving rules: speed, steering, hop, drift, boost, walls |
 | `src/racers.js` | Everyone in a race: who they are (build, look, who drives them), grid places, laps |
 | `src/powers.js` | Power-ups: names, how long they last, where the cubes are |
-| `src/garage.js` | The parts, the eight stats, how they change the driving, and the garage screen |
+| `src/garage.js` | The parts, the eight stats and how they change the driving |
 | `src/character.js` | Your driver's look and the kart's paint: the choices, the name rules, saving and sending |
 | `src/racer.js` | 3D models: vehicles with their wheels, engines and gliders, paint, and the driver |
 | `src/maps.js` | The built-in maps, and turning drawings into tracks |
-| `src/menu.js` | The draw and vote screens before a race |
+| `src/menu.js` | The draw and vote screens before a race (one vote each) |
 | `src/track.js` | Builds a smooth road from a map's points |
 | `src/input.js` | Controller and keyboard, and which player each one belongs to |
-| `src/players.js` | The players on this computer (split screen): joining, leaving, guests' racers |
+| `src/players.js` | The players on this computer (split screen): how many, their controls, their racers |
+| `src/select.js` | The players, driver and vehicle screens, a panel per player |
 | `src/scene.js` | Lights, a chase camera per player, effects and drawing each frame |
 | `src/world.js` | The world: sky, ground, road, canyons, rivers, bridges, ramps, trees and props |
 | `src/effects.js` | Sparks, smoke, dust, skid marks, and the glow and motion blur |
@@ -136,5 +146,4 @@ Add `--preview out.png` to either script to render a picture of what it made.
 - Coins
 - Power-ups that affect other racers
 - Computer racers
-- Guests picking their own parts and driver in the garage (they get random ones now)
 - Sound and music

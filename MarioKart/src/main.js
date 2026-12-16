@@ -12,7 +12,7 @@ import { POWERS, createCubes, stepCubes, pickUp, drawIcon } from './powers.js';
 import { createRacer, lineUp, IDLE } from './racers.js';
 import { createMinimap } from './minimap.js';
 import { createDummies } from './dummies.js';
-import { PLAYER_COLORS } from './players.js';
+import { PLAYER_COLORS, lookOf, nameOf } from './players.js';
 
 const STEP = 1 / 120; // physics always runs at this rate, whatever the screen does
 const COUNTDOWN = 3;
@@ -50,7 +50,7 @@ function startRace(map) {
   // Everyone on this computer, one screen each. Computer racers and players online join this
   // list later, each with their own build and look.
   locals = menu.players.list.map((p, seat) => {
-    const r = createRacer({ id: `p${seat + 1}`, name: p.look?.name || `Player ${seat + 1}`, control: 'local', build: p.build, look: p.look, char: p.char });
+    const r = createRacer({ id: `p${seat + 1}`, name: nameOf(p) || `Player ${seat + 1}`, control: 'local', build: p.build, look: lookOf(p), char: p.char });
     r.seat = seat; // which keys and controller drive them, see input.js
     return r;
   });
@@ -91,7 +91,7 @@ function makeHuds() {
     const part = (name) => el.querySelector(`.${name}`);
     const who = part('who');
     who.textContent = locals.length > 1 ? `P${i + 1} ${r.name}` : '';
-    who.style.color = PLAYER_COLORS[i];
+    who.style.background = PLAYER_COLORS[i];
     return Object.fromEntries(['lap', 'time', 'best', 'place', 'speed', 'slot', 'itemName', 'itemDoes', 'active', 'big', 'small']
       .map((name) => [name, part(name)]).concat([['el', el]]));
   });
@@ -338,7 +338,7 @@ if (location.hash === '#debug') {
     get track() { return track; }, restart, scene,
     snap() { for (const r of locals) { r.before = { ...r.kart }; r.snapCamera = true; } },
     addRacer(o = {}) {
-      const r = createRacer({ id: `test-${racers.length}`, name: `Racer ${racers.length + 1}`, control: 'ai', build: player.build, look: player.look, ...o });
+      const r = createRacer({ id: `test-${racers.length}`, name: `Racer ${racers.length + 1}`, control: 'ai', build: player.build, look: player.look, char: player.char, ...o });
       racers.push(r);
       lineUp(r, track, racers.length - 1);
       r.fx = {};

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { colorHex, defaultLook, readLook } from './character.js';
-import { buildSeated } from './driver.js';
+import { buildSeated, buildCharacter } from './driver.js';
 
 // Glossy toy plastic. The old name stays so the parts below read the same.
 const lambert = (color, more) => new THREE.MeshStandardMaterial({ color, roughness: 0.38, metalness: 0.05, ...more });
@@ -394,7 +394,8 @@ export function throwAway(object) {
   });
 }
 
-// A slowly turning model for the garage screen.
+// A model on a little stage, for the screens before a race: a racer in their kart, slowly
+// turning (show), or a driver standing on their own, facing you (stand).
 export function createShowroom(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -419,20 +420,25 @@ export function createShowroom(canvas) {
   camera.position.set(0, 3.8, 10);
   camera.lookAt(0, 1.6, 0);
   let racer = null;
+  let person = null; // a driver standing on their own: { root, height, play, update }
   let time = 0;
   // Choosing the driver's look moves the camera in on the driver; anything else shows the racer.
   // The close-up looks at the middle of the driver, from a little above and to one side (the
   // steering wheel is right in front of the face).
   const views = { racer: [new THREE.Vector3(0, 3.8, 10), new THREE.Vector3(0, 1.6, 0)],
-    driver: [new THREE.Vector3(), new THREE.Vector3()] };
+    kart: [new THREE.Vector3(0, 3.2, 8.4), new THREE.Vector3(0, 1.1, 0)],
+    driver: [new THREE.Vector3(), new THREE.Vector3()],
+    stand: [new THREE.Vector3(0, 2.2, 7.4), new THREE.Vector3(0, 1.15, 0)] };
   let view = 'racer';
   let spin = 0.6;
   const aim = views.racer[1].clone();
 
   return {
-    show(choice, look) {
+    // A racer in their kart. choice: part ids; char: their roster id.
+    show(choice, look, char) {
       if (racer) throwAway(racer.root);
-      racer = buildRacer(choice, look);
+      if (person) { throwAway(person.root); person = null; }
+      racer = buildRacer(choice, look, char);
       racer.root.traverse((o) => { o.castShadow = o.isMesh && o.material.blending !== THREE.AdditiveBlending; });
       scene.add(racer.root);
       racer.root.rotation.y = 0;
@@ -442,17 +448,41 @@ export function createShowroom(canvas) {
       views.driver[1].copy(head).add(new THREE.Vector3(0, 0.25, 0));
       views.driver[0].copy(head).add(new THREE.Vector3(0, 2.4, 4.6));
     },
+    // A driver standing on their own (driver.js), sized to fit the stage.
+    stand(look, char) {
+      if (person) throwAway(person.root);
+      if (racer) { throwAway(racer.root); racer = null; }
+      person = buildCharacter(look, char);
+      person.root.traverse((o) => { o.castShadow = o.isMesh; });
+      scene.add(person.root);
+      const h = person.height || 2.2;
+      views.stand[0].set(0, h * 0.85, 2.8 * h);
+      views.stand[1].set(0, h * 0.55, 0);
+    },
+    // 'idle', 'select' or 'victory', for a standing driver.
+    play(move) { person?.play(move); },
+    // 'racer' (all of it), 'kart' (no glider, closer) or 'driver' (the driver's face).
     focus(on) { view = views[on] ? on : 'racer'; },
     draw(dt) {
       time += dt;
       const ease = 1 - Math.exp(-dt * 6);
+      if (person) {
+        person.root.rotation.y = Math.sin(time * 0.6) * 0.25; // facing you, shifting a little
+        person.update(dt);
+        camera.position.lerp(views.stand[0], ease);
+        aim.lerp(views.stand[1], ease);
+        camera.lookAt(aim);
+        renderer.render(scene, camera);
+        return;
+      }
+      if (!racer) return;
       // The racer turns slowly; looking at the driver it swings round to show the face.
       if (view === 'driver') {
         const front = Math.round(spin / (Math.PI * 2)) * Math.PI * 2 - 0.7 + Math.sin(time * 0.7) * 0.2;
         spin += (front - spin) * ease;
       } else spin += dt * 0.6;
       racer.root.rotation.y = spin;
-      racer.wings.visible = view !== 'driver'; // the glider would hide the driver's face
+      racer.wings.visible = view === 'racer'; // the glider would hide the driver, or fill the picture
       camera.position.lerp(views[view][0], ease);
       aim.lerp(views[view][1], ease);
       camera.lookAt(aim);

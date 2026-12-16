@@ -11,11 +11,13 @@
 import { setSeats } from './input.js';
 import { PARTS, KINDS, loadChoice, saveChoice } from './garage.js';
 import { readLook, randomLook, loadLook, saveLook } from './character.js';
+import { CUSTOM_ID, ROSTER, readCharacter, characterById, lookFor } from './roster.js';
 
 export const MAX_PLAYERS = 4;
 // Each player's colour on the screens before the race and round their face on the minimap.
 export const PLAYER_COLORS = ['#ff5a3c', '#2f8bff', '#2fb35a', '#ffb81f'];
 const KEY = 'kart-guests';
+const CHAR_KEY = 'kart-char'; // player 1's driver
 
 let saved = [];
 try { saved = JSON.parse(localStorage.getItem(KEY)) || []; } catch { /* start fresh */ }
@@ -28,14 +30,32 @@ const idsOf = (build) => Object.fromEntries(KINDS.map(({ kind }) => [kind, build
 
 const SOLO = { keys: 'all', pad: 'rest' };
 
-function guest(slot) {
-  const old = saved[slot - 1];
-  return { seat: null, build: old ? buildFrom(old.parts) : randomBuild(), look: old ? readLook(old.look) : randomLook() };
+// A driver for a new guest: one from the roster nobody else here has, when there is one.
+function freeCharacter(list) {
+  const free = ROSTER.filter((c) => !list.some((p) => p.char === c.id));
+  return pick(free.length ? free : ROSTER).id;
 }
 
+function guest(slot, list) {
+  const old = saved[slot - 1];
+  const char = old?.char ? readCharacter(old.char) : freeCharacter(list);
+  const look = old ? readLook(old.look) : randomLook();
+  if (!old && char !== CUSTOM_ID) Object.assign(look, { paint: characterById(char).look.paint, trim: characterById(char).look.trim });
+  return { seat: null, char, build: old ? buildFrom(old.parts) : randomBuild(), look };
+}
+
+// What a player races as: their roster driver's look (with the paint they chose), or for a custom
+// driver the look they made. And the name over their screen.
+export function lookOf(p) {
+  if (p.char === CUSTOM_ID) return readLook(p.look);
+  return { ...lookFor(p.char, p.look), paint: p.look.paint, trim: p.look.trim };
+}
+export const nameOf = (p) => (p.char === CUSTOM_ID ? p.look.name : characterById(p.char).name);
+
 export function createPlayers() {
-  // [{ seat: { keys, pad } or null until claimed, build, look }]; player 1 first.
-  const list = [{ seat: { ...SOLO }, build: loadChoice(), look: loadLook() }];
+  // [{ seat: { keys, pad } or null until claimed, char, build, look }]; player 1 first.
+  // char: a roster id (roster.js) or 'custom'; look: the custom driver and everyone's paint.
+  const list = [{ seat: { ...SOLO }, char: readCharacter(localStorage.getItem(CHAR_KEY) || CUSTOM_ID), build: loadChoice(), look: loadLook() }];
 
   function seat() {
     setSeats(list.map((p) => p.seat || { keys: null, pad: null }));
@@ -51,7 +71,7 @@ export function createPlayers() {
       n = Math.max(1, Math.min(MAX_PLAYERS, n));
       if (n === list.length && (n === 1 || list.every((p) => p.seat))) return;
       while (list.length > n) list.pop();
-      while (list.length < n) list.push(guest(list.length));
+      while (list.length < n) list.push(guest(list.length, list));
       if (n === 1) list[0].seat = { ...SOLO };
       else for (const p of list) p.seat = null;
       seat();
@@ -82,7 +102,8 @@ export function createPlayers() {
     save() {
       saveChoice(list[0].build);
       saveLook(list[0].look);
-      list.slice(1).forEach((p, i) => { saved[i] = { look: readLook(p.look), parts: idsOf(p.build) }; });
+      localStorage.setItem(CHAR_KEY, list[0].char);
+      list.slice(1).forEach((p, i) => { saved[i] = { char: p.char, look: readLook(p.look), parts: idsOf(p.build) }; });
       localStorage.setItem(KEY, JSON.stringify(saved));
     },
   };

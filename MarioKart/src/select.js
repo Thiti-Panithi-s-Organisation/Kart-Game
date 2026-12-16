@@ -11,17 +11,22 @@ import { createShowroom } from './racer.js';
 import { PARTS, STATS, totals, statBar, ids } from './garage.js';
 import { LOOK_OPTIONS, NAME_LENGTH, cleanName, randomName, randomLook } from './character.js';
 import { readInput, startClaiming, claimPressed, describeSeat } from './input.js';
-import { MAX_PLAYERS, PLAYER_COLORS } from './players.js';
+import { MAX_PLAYERS, PLAYER_COLORS, lookOf } from './players.js';
+import { ROSTER, CUSTOM, CUSTOM_ID, characterById, say } from './roster.js';
+import { colorHex } from './character.js';
 
 const $ = (id) => document.getElementById(id);
 
+// The driver: one of the roster (roster.js), or your own (custom: the rows after it).
+const DRIVERS = [...ROSTER, CUSTOM];
 const DRIVER_ROWS = [
-  { key: 'name', title: 'Name' },
-  { key: 'body', title: 'Body' },
-  { key: 'skin', title: 'Skin' },
-  { key: 'eyes', title: 'Eyes' },
-  { key: 'hat', title: 'Hat' },
-  { key: 'hatColor', title: 'Hat colour' },
+  { key: 'char', title: 'Driver' },
+  { key: 'name', title: 'Name', custom: true },
+  { key: 'body', title: 'Body', custom: true },
+  { key: 'skin', title: 'Skin', custom: true },
+  { key: 'eyes', title: 'Eyes', custom: true },
+  { key: 'hat', title: 'Hat', custom: true },
+  { key: 'hatColor', title: 'Hat colour', custom: true },
 ];
 const VEHICLE_ROWS = [
   { kind: 'vehicle', title: 'Vehicle' },
@@ -130,12 +135,14 @@ export function createSelect(players, onDone) {
 
   function optionsFor(row) {
     if (row.kind) return PARTS[row.kind];
+    if (row.key === 'char') return DRIVERS;
     if (row.key === 'name') return null;
     return LOOK_OPTIONS[row.key];
   }
 
   function chosen(p, row) {
     if (row.kind) return p.build[row.kind];
+    if (row.key === 'char') return characterById(p.char);
     return optionsFor(row).find((o) => o.id === p.look[row.key]);
   }
 
@@ -150,10 +157,24 @@ export function createSelect(players, onDone) {
       const at = options.indexOf(chosen(p, row));
       const next = options[(at + direction + options.length) % options.length];
       if (row.kind) p.build = { ...p.build, [row.kind]: next };
-      else p.look = { ...p.look, [row.key]: next.id };
+      else if (row.key === 'char') {
+        p.char = next.id;
+        // A roster driver comes in their own colours; the vehicle screen can change them.
+        if (next.look) p.look = { ...p.look, paint: next.look.paint, trim: next.look.trim };
+        pn.picked = true;
+      } else p.look = { ...p.look, [row.key]: next.id };
     }
     players.save();
     refresh(pn);
+  }
+
+  // The rows this panel steps through: a roster driver has only the one.
+  const shown = (pn, row) => !row.custom || pn.player.char === CUSTOM_ID;
+  function step(pn, direction) {
+    for (let r = pn.row + direction; r >= 0 && r < pn.rows.length; r += direction) {
+      if (shown(pn, pn.rows[r])) { pn.row = r; return true; }
+    }
+    return false;
   }
 
   function makePanel(player, slot, rows) {
@@ -171,8 +192,10 @@ export function createSelect(players, onDone) {
     const view = showrooms[slot];
     const list = Object.assign(document.createElement('div'), { className: 'rows' });
     const stats = Object.assign(document.createElement('div'), { className: 'stats' });
+    const bio = Object.assign(document.createElement('div'), { className: 'bio' });
+    const bubble = Object.assign(document.createElement('div'), { className: 'bubble' });
     const ready = Object.assign(document.createElement('button'), { className: 'ready', textContent: 'Ready' });
-    const pn = { el, player, slot, rows, row: 0, ready: false, view, list, stats, readyButton: ready, lines: [] };
+    const pn = { el, player, slot, rows, row: 0, ready: false, view, list, stats, bio, bubble, readyButton: ready, lines: [] };
     pn.lines = rows.map((row, r) => {
       const line = Object.assign(document.createElement('div'), { className: 'srow' });
       const label = Object.assign(document.createElement('span'), { className: 'label', textContent: row.title });
@@ -188,6 +211,7 @@ export function createSelect(players, onDone) {
       } else value = Object.assign(document.createElement('span'), { className: 'value' });
       const about = Object.assign(document.createElement('div'), { className: 'about' });
       line.onclick = () => { if (!pn.ready) { pn.row = r; refresh(pn); } };
+      if (row.key === 'char') { line.classList.add('big'); }
       left.onclick = (e) => { e.stopPropagation(); left.blur(); if (!pn.ready) { pn.row = r; change(pn, row, -1); } };
       right.onclick = (e) => { e.stopPropagation(); right.blur(); if (!pn.ready) { pn.row = r; change(pn, row, 1); } };
       line.append(label, left, value, right, about);
@@ -198,23 +222,56 @@ export function createSelect(players, onDone) {
     const extras = [];
     if (stage === 'driver') {
       const dice = Object.assign(document.createElement('button'), { className: 'dice', textContent: 'Surprise me' });
-      dice.onclick = () => { dice.blur(); if (pn.ready) return; player.look = randomLook(player.look.name); players.save(); refresh(pn); };
+      dice.onclick = () => {
+        dice.blur();
+        if (pn.ready) return;
+        player.char = CUSTOM_ID;
+        player.look = randomLook(player.look.name);
+        pn.picked = true;
+        players.save();
+        refresh(pn);
+      };
       extras.push(dice);
     }
     const buttons = Object.assign(document.createElement('div'), { className: 'buttons' });
     buttons.append(...extras, ready);
-    el.append(head, view.canvas, list, stats, buttons);
+    const box = Object.assign(document.createElement('div'), { className: 'stage' });
+    box.append(view.canvas, bubble);
+    el.append(head, box, bio, list, stats, buttons);
     return pn;
   }
 
   function refresh(pn) {
     const { player: p } = pn;
-    const key = JSON.stringify([ids(p.build), p.look]);
-    if (pn.view.shown !== key) { pn.view.show(ids(p.build), p.look); pn.view.shown = key; }
-    pn.view.focus(stage === 'driver' ? 'driver' : 'racer');
+    // The driver standing on their own on the driver screen; in their vehicle on the next.
+    const look = lookOf(p);
+    const key = JSON.stringify([stage, ids(p.build), look, p.char]);
+    if (pn.view.shown !== key) {
+      if (stage === 'driver') pn.view.stand(look, p.char);
+      else pn.view.show(ids(p.build), look, p.char);
+      pn.view.shown = key;
+    }
+    if (stage === 'driver' && pn.picked) {
+      pn.picked = false;
+      pn.view.play('select');
+      const line = say(p.char, 'select');
+      pn.bubble.textContent = line || '';
+      pn.bubble.classList.toggle('on', !!line);
+      clearTimeout(pn.bubbleTimer);
+      pn.bubbleTimer = setTimeout(() => pn.bubble.classList.remove('on'), 2600);
+    }
+    if (stage === 'vehicle') pn.view.focus(pn.rows[pn.row]?.kind === 'glider' ? 'racer' : 'kart');
+    const who = characterById(p.char);
+    pn.bio.replaceChildren();
+    if (stage === 'driver') {
+      const traits = Object.assign(document.createElement('div'), { className: 'traits' });
+      traits.append(...who.traits.map((t) => Object.assign(document.createElement('span'), { className: 'trait', textContent: t })));
+      pn.bio.append(traits, who.bio);
+    }
     pn.rows.forEach((row, r) => {
       const { line, value, about } = pn.lines[r];
       line.classList.toggle('on', r === pn.row && !pn.ready);
+      line.hidden = !shown(pn, row);
       if (row.key === 'name') {
         if (document.activeElement !== value) value.value = p.look.name;
         return;
@@ -227,7 +284,12 @@ export function createSelect(players, onDone) {
         else swatch.style.background = hex(option.hex);
         value.append(swatch);
       }
-      value.append(option.name);
+      if (row.key === 'char') {
+        const hexColor = colorHex(option.color ?? p.look.skin);
+        const dot = Object.assign(document.createElement('span'), { className: 'swatch' });
+        dot.style.background = hex(hexColor ?? 0xb79ced);
+        value.append(dot, option.id === CUSTOM_ID ? `${option.name}` : option.name);
+      } else value.append(option.name);
       about.textContent = option.about || '';
     });
     if (stage === 'vehicle') {
@@ -240,6 +302,7 @@ export function createSelect(players, onDone) {
 
   function setReady(pn, on) {
     pn.ready = on;
+    if (stage === 'driver') pn.view.play(on ? 'victory' : 'idle');
     refresh(pn);
     if (panels.every((x) => x.ready)) {
       players.save();
@@ -268,9 +331,9 @@ export function createSelect(players, onDone) {
       }
       if (pressed('steer')) change(pn, pn.rows[pn.row], Math.sign(input.steer));
       if (pressed('go')) {
-        if (pn.row < pn.rows.length - 1) { pn.row++; refresh(pn); } else setReady(pn, true);
+        if (step(pn, 1)) refresh(pn); else setReady(pn, true);
       } else if (pressed('brake')) {
-        if (pn.row > 0) { pn.row--; refresh(pn); } else if (pn.slot === 0) { back(); return; }
+        if (step(pn, -1)) refresh(pn); else if (pn.slot === 0) { back(); return; }
       }
       if (!panels.includes(pn)) return; // the screen changed
     }

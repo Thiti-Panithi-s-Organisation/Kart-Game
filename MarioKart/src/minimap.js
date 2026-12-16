@@ -9,7 +9,7 @@
 // It is laid out like the map's picture on the vote screen (and the drawing it came from).
 
 import { ROAD, TUNNEL_HEIGHT } from './track.js';
-import { colorHex } from './character.js';
+import { drawFace } from './face.js';
 
 const BOX = 200; // the longer side, in CSS pixels
 const PAD = 10;
@@ -114,7 +114,6 @@ export function createMinimap(canvas) {
   return { load, draw };
 }
 
-const css = (id, fallback) => { const h = colorHex(id); return h === null ? fallback : `#${h.toString(16).padStart(6, '0')}`; };
 const INK = '#2d2a3a';
 
 // A plain marker: an arrow for you, a dot for anyone else.
@@ -162,69 +161,12 @@ function face(g, x, y, r, ratio) {
   g.arc(x, y, R, 0, Math.PI * 2);
   g.fill();
   g.stroke();
-  const h = R * 0.72;
   g.save();
   g.beginPath();
   g.arc(x, y, R - 1.5 * ratio, 0, Math.PI * 2);
   g.clip();
   g.fillStyle = '#fff6e6';
   g.fill();
-  g.fillStyle = css(look.skin, '#b79ced');
-  g.beginPath();
-  if (look.body === 'cube') g.roundRect(x - h, y - h * 0.8, h * 2, h * 2, h * 0.35);
-  else if (look.body === 'bean') g.ellipse(x, y + h * 0.15, h * 0.8, h * 1.1, 0, 0, Math.PI * 2);
-  else g.arc(x, y + h * 0.2, look.body === 'round' ? h * 1.05 : h * 0.95, 0, Math.PI * 2);
-  g.fill();
-
-  // Eyes.
-  const eye = (ex, size) => {
-    g.fillStyle = '#ffffff';
-    g.beginPath();
-    g.arc(x + ex, y + h * 0.05, size, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = INK;
-    g.beginPath();
-    g.arc(x + ex, y + h * 0.1, size * 0.5, 0, Math.PI * 2);
-    g.fill();
-  };
-  if (look.eyes === 'visor') {
-    g.fillStyle = INK;
-    g.beginPath();
-    g.roundRect(x - h * 0.75, y - h * 0.2, h * 1.5, h * 0.45, h * 0.2);
-    g.fill();
-  } else if (look.eyes === 'two') { eye(-h * 0.35, h * 0.28); eye(h * 0.35, h * 0.28); }
-  else if (look.eyes === 'three') { eye(-h * 0.5, h * 0.22); eye(0, h * 0.25); eye(h * 0.5, h * 0.22); }
-  else eye(0, h * 0.42);
-
-  // The hat, on top.
-  g.fillStyle = css(look.hatColor, '#ffc93c');
-  g.strokeStyle = g.fillStyle;
-  g.lineWidth = Math.max(1, h * 0.18);
-  const top = y - h * 0.75;
-  g.beginPath();
-  if (look.hat === 'cap' || look.hat === 'beanie') {
-    g.arc(x, top + h * 0.2, h * 0.85, Math.PI, 0);
-    g.fill();
-  } else if (look.hat === 'crown') {
-    g.moveTo(x - h * 0.7, top + h * 0.2);
-    for (let i = 0; i <= 4; i++) g.lineTo(x - h * 0.7 + i * h * 0.35, top + (i % 2 ? -h * 0.05 : -h * 0.45));
-    g.lineTo(x + h * 0.7, top + h * 0.2);
-    g.closePath();
-    g.fill();
-  } else if (look.hat === 'horns') {
-    for (const side of [-1, 1]) {
-      g.moveTo(x + side * h * 0.35, top + h * 0.15);
-      g.lineTo(x + side * h * 0.8, top - h * 0.5);
-      g.lineTo(x + side * h * 0.75, top + h * 0.3);
-    }
-    g.fill();
-  } else if (look.hat === 'antenna') {
-    g.moveTo(x, top + h * 0.1);
-    g.lineTo(x, top - h * 0.3);
-    g.stroke();
-    g.beginPath();
-    g.arc(x, top - h * 0.4, h * 0.22, 0, Math.PI * 2);
-    g.fill();
-  }
+  drawFace(g, look, x, y + R * 0.15, R * 1.7);
   g.restore();
 }
