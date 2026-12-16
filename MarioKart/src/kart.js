@@ -76,7 +76,7 @@ export function stepKart(kart, input, dt, track, T) {
   const { grounded } = kart;
   let jump = 0;
 
-  kart.steer += (input.steer - kart.steer) * ease(12, dt);
+  kart.steer += (input.steer - kart.steer) * ease(18, dt);
 
   // --- Power-ups ---
   const { active } = kart;
@@ -153,15 +153,16 @@ export function stepKart(kart, input, dt, track, T) {
     turnRate = kart.driftDir * T.driftTurn * (1 + 0.55 * into);
   } else {
     const bite = clamp(kart.speed / 8, -1, 1);
-    const calm = 1 - 0.2 * clamp(kart.speed / T.topSpeed, 0, 1);
+    const calm = 1 - 0.12 * clamp(kart.speed / T.topSpeed, 0, 1);
     turnRate = kart.steer * T.turn * bite * calm;
   }
   if (active.paws) turnRate *= 1.45;
   if (!grounded) turnRate *= kart.gliding ? 0.8 * (T.airTurn ?? 1) : 0.6;
   kart.heading -= turnRate * dt;
 
-  const slideTarget = active.paws ? 0 : -turnRate * kart.speed * (kart.driftDir ? T.driftSlide : 0.03);
-  kart.slide += (slideTarget - kart.slide) * ease(kart.driftDir ? 5 : 8, dt);
+  const slideTarget = active.paws ? 0 : -turnRate * kart.speed * (kart.driftDir ? T.driftSlide : 0.008);
+  const grip = T.grip ?? 16;
+  kart.slide += (slideTarget - kart.slide) * ease(kart.driftDir ? grip * 0.45 : grip, dt);
 
   const leanTarget = kart.driftDir ? -kart.driftDir * (0.42 + 0.14 * into) : -kart.steer * 0.08;
   kart.lean += (leanTarget - kart.lean) * ease(9, dt);

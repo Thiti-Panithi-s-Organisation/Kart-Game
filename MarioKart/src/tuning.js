@@ -5,9 +5,10 @@
 export const DEFAULTS = {
   topSpeed: 34,
   accel: 24,
-  turn: 1.35, // normal steering, radians per second
+  turn: 1.5, // normal steering, radians per second
   driftTurn: 1.3, // steering while drifting
-  driftSlide: 0.14, // how far the kart swings wide in a drift
+  driftSlide: 0.07, // how far the kart swings wide in a drift
+  grip: 16, // how fast sideways sliding dies away: higher = tighter
   hop: 5,
   boostPower: 1.32, // top speed multiplier while boosting
   grassSpeed: 0.5, // top speed multiplier on grass
@@ -21,13 +22,15 @@ export const SLIDERS = {
   turn: ['Steering', 0.6, 2.5, 0.05],
   driftTurn: ['Drift steering', 0.6, 2.5, 0.05],
   driftSlide: ['Drift slide', 0, 0.4, 0.01],
+  grip: ['Grip', 4, 30, 1],
   hop: ['Hop height', 0, 12, 0.5],
   boostPower: ['Boost power', 1, 2, 0.02],
   grassSpeed: ['Speed on grass', 0.2, 1, 0.05],
   camDistance: ['Camera distance', 4, 16, 0.5],
 };
 
-const KEY = 'kart-tuning';
+// Bumped when the defaults change, so old saved sliders do not hide the new feel.
+const KEY = 'kart-tuning-v2';
 
 export const tuning = { ...DEFAULTS, ...load() };
 
