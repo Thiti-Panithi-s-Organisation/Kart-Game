@@ -308,7 +308,8 @@ export function createTrack({ points, ramps, loops, pads, strips, canyons, bridg
   // landing starts at the far one. Maps without canyons get a straight one under each jump.
   canyons = (canyons || []).map(makeCanyon);
 
-  // Mountains: flat-topped mesas, { x, z, height, top, foot, bulge: [[degrees, metres], ...] }.
+  // Mountains: flat-topped mesas, { x, z, height, top, foot, bulge: [[degrees, metres], ...] },
+  // or rounded hills (hill: true), which roll gently from the foot to the top.
   // top and foot are the radii where the sides start and end; a bulge pushes the foot out
   // that way. They fade out before a canyon's rim.
   mountains = (mountains || []).map((m) => ({ top: 80, foot: 120, bulge: [], ...m }));
@@ -329,7 +330,7 @@ export function createTrack({ points, ramps, loops, pads, strips, canyons, bridg
       foot = Math.max(top + 10, foot * lumpy);
       if (r >= foot) continue;
       const t = r <= top ? 1 : (foot - r) / (foot - top);
-      let h = m.height * (t * t * (3 - 2 * t)) ** 0.75; // steep sides, a rounded lip and foot
+      let h = m.hill ? m.height * t * t * (3 - 2 * t) : m.height * (t * t * (3 - 2 * t)) ** 0.75; // mesas: steep sides
       for (const c of canyons) {
         const { d, hw } = c.dist(x, z);
         const k = Math.min(1, Math.max(0, (d - hw) / 30));
@@ -342,14 +343,15 @@ export function createTrack({ points, ramps, loops, pads, strips, canyons, bridg
 
   // Road heights a map sets: [[x, z, height, kind], ...]. kind 'gap': past this point the road
   // stops, off the edge, until the next point (you jump it, or roll down the slope below).
-  const lifts = (heights || []).map(([x, z, h, kind]) => ({ at: nearest(x, z).at, h, gap: kind === 'gap' }))
+  // kind 'ground': the road rides over the hills until the next point.
+  const lifts = (heights || []).map(([x, z, h, kind]) => ({ at: nearest(x, z).at, h, gap: kind === 'gap', ground: kind === 'ground' }))
     .sort((a, b) => a.at - b.at);
   function climb(at) {
     if (!lifts.length || at <= lifts[0].at || at >= lifts[lifts.length - 1].at) return 0;
     const i = lifts.findIndex((p) => p.at > at);
     const a = lifts[i - 1];
     const b = lifts[i];
-    if (a.gap) { const p = pointAt(at); return mountainRaw(p.x, p.z); }
+    if (a.gap || a.ground) { const p = pointAt(at); return mountainRaw(p.x, p.z); }
     return a.h + (b.h - a.h) * ease((at - a.at) / (b.at - a.at || 1));
   }
   const gapAt = (at) => {

@@ -1046,7 +1046,8 @@ function scatter(track, near, box, biome, holes, parts = []) {
     if (inCanyon(holes, x, z, tall ? 6 : 2)) return;
     // On a mountain: only up on the flat top, never on its sides.
     const y = track.mountainAt(x, z);
-    if (y > 0.2 && !track.mountains.some((m) => y > m.height - 0.6)) return;
+    const mesa = track.mountains.find((m) => !m.hill && Math.hypot(x - m.x, z - m.z) < m.foot + 60);
+    if (mesa && y > 0.2 && y < mesa.height - 0.6) return;
     const d = near(x, z, 60);
     if (d < WALL + (tall ? 6 : 2.5)) return;
     items.push({
@@ -1573,6 +1574,7 @@ function buildMountain(track, m, biome, parts) {
   });
   const layers = ['#e2573b', '#f0763f', '#ffb15a', '#c94a4a', '#ff8f4a', '#d9603f'].map((h) => new THREE.Color(h));
   const topColor = new THREE.Color(biome.grass[1]);
+  const ground = [0, 1, 2].map((k) => new THREE.Color(biome.grass[[0, 1, 2][k]])); // same patches as the ground
   const pos = [];
   const col = [];
   const c = new THREE.Color();
@@ -1595,7 +1597,8 @@ function buildMountain(track, m, biome, parts) {
         const cz = (tri[0][2] + tri[1][2] + tri[2][2]) / 3;
         if (mines.length && cutForMine(cx, cy, cz)) continue;
         const flatTop = tri.every((v) => v[1] > m.height - 0.4);
-        if (flatTop) c.copy(topColor);
+        if (m.hill) c.copy(ground[0]).lerp(ground[2], valueNoise(cx / 90, cz / 90)).lerp(ground[1], valueNoise(cx / 37 + 9, cz / 37) * 0.6);
+        else if (flatTop) c.copy(topColor);
         else c.copy(layers[Math.floor(cy / 3.2 + valueNoise(cx / 40, cz / 40) * 1.5) % layers.length]);
         for (const v of tri) { pos.push(...v); col.push(c.r, c.g, c.b); }
       }
@@ -1605,7 +1608,7 @@ function buildMountain(track, m, biome, parts) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, side: THREE.DoubleSide }));
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: !m.hill, roughness: 0.95, side: THREE.DoubleSide }));
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
 }

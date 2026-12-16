@@ -22,14 +22,22 @@ change (striped green for a gain, red for a loss). The same points decide how th
 ## Maps
 
 - **Lollipop Loop** and **The Long Way Home**: shorter tracks with ramps, kickers and curved jumps.
-- **Sky Canyon Rally** (9.9 km, one lap): a winding canyon anchors the map. You jump it once
-  (88 m, glide or fall in) and cross back on an arch bridge. Then come the Sky Ramp, a 40 m climb into
-  the clouds with a launch through a rainbow, two rivers, rock arches, and the Boost Run: 1 km dead
-  straight, carpeted with boost pads, over a mega ramp and into a hairpin on the canyon's edge. Then a
-  wavy road home with curved jumps. Cyan arrow pads boost you.
+- **Sky Canyon Rally** (10.3 km, one lap): a winding canyon anchors the map. At the first crossing
+  the road splits three ways: the jump (88 m, glide or fall in), a narrow bridge round to the left
+  with boost pads to weave for, or a dirt mineshaft that dives under Mine Mesa, runs along the canyon
+  floor through the stream and climbs out (quicker with good off-road tyres, slow on slicks). You
+  cross back on an arch bridge. Then come the Sky Ramp, a 40 m climb into the clouds with a launch
+  through a rainbow, a big rolling hill, two rivers, rock arches, and the Boost Run: 1 km dead
+  straight, carpeted with boost pads, over a mega ramp and into a hairpin on the canyon's edge. Then
+  the road spirals up Mine Mesa, crosses the top and launches off the edge, and comes home over a
+  wavy road with curved jumps and one more hill. Cyan arrow pads boost you.
 
 A map in `src/maps.js` can have `ramps` (kicker, ramp, mega, curve, whoops, cliff, sky, canyon),
 `loops`, `pads`, `strips` (a carpet of pads from one spot to another), `canyons` (winding shapes; `water: true` makes a river), `bridges` and `arches`.
+`splits` are side routes that leave the road and join it again (`width`, `padEvery`, `surface: 'dirt'`,
+and `heights` to dive underground: deep enough and it becomes a tunnel). `mountains` are mesas, or
+rounded hills with `hill: true`, and `heights` lifts the main road: `'ground'` rides over the hills,
+`'gap'` ends the road at an edge to jump.
 A canyon jump sizes its gap to where the road crosses the canyon.
 
 ## Where things are

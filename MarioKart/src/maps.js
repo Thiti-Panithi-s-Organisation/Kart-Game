@@ -127,9 +127,15 @@ export const BUILT_IN = [
     ],
     // Mine Mesa: the mine runs under it, and late in the lap the road spirals up its side, crosses
     // the top and launches off the far edge.
-    mountains: [{ x: -60, z: 420, height: 32, top: 80, foot: 120, bulge: [[188, 40]] }],
+    mountains: [
+      { x: -60, z: 420, height: 32, top: 80, foot: 120, bulge: [[188, 40]] },
+      // Two rolling hills the road rides straight over: a big one on the way south, a small one near home.
+      { x: 1765, z: -120, height: 16, top: 12, foot: 150, hill: true },
+      { x: -575, z: -75, height: 8, top: 8, foot: 115, hill: true },
+    ],
     heights: [
       [68, 433, 0], [-151, 420, 25], [-110, 370, 32], [-72, 343, 32.5, 'gap'], [10, 250, 0],
+      [1698, 120, 0, 'ground'], [1700, -470, 0], [-430, -110, 0, 'ground'], [-720, -40, 0],
     ],
     loops: [{ near: [-680, 160] }, { near: [857, 1000] }],
     strips: [{ from: [1138, -516], to: [618, 338] }],
