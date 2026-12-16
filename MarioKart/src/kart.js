@@ -56,6 +56,7 @@ export function createKart(track) {
     charge: 0,
     boost: 0, // seconds of boost left
     hopHeld: false,
+    airJumps: 0, // jumps left before touching the ground again
     useHeld: false,
     item: null, // the power-up being carried
     active: { fizz: 0, moon: 0, bubble: 0, paws: 0, nap: 0 }, // seconds left of each
@@ -72,7 +73,7 @@ export function driftTier(kart) {
 // input: { steer: -1..1, go: 0..1, brake: 0..1, hop: true/false, drift: true/false, use: true/false }
 // Returns what happened, for effects: { boosted, bump, used, landed, wiped, respawned }
 export function stepKart(kart, input, dt, track, T) {
-  const events = { boosted: 0, bump: 0, used: null, landed: false, wiped: false, respawned: false, pad: false };
+  const events = { boosted: 0, bump: 0, used: null, landed: false, wiped: false, respawned: false, pad: false, airJump: false };
   const { grounded } = kart;
   let jump = 0;
 
@@ -100,7 +101,16 @@ export function stepKart(kart, input, dt, track, T) {
   }
 
   // --- Hop and drift ---
-  if (input.hop && !kart.hopHeld && grounded && !jump) jump = T.hop;
+  if (grounded) kart.airJumps = Math.round(T.airJumps ?? 0);
+  if (input.hop && !kart.hopHeld && !jump) {
+    if (grounded) jump = T.hop;
+    else if (kart.airJumps > 0) {
+      // Air jump: replaces the falling speed, so it always lifts you.
+      kart.airJumps -= 1;
+      jump = T.airJump;
+      events.airJump = true;
+    }
+  }
   kart.hopHeld = input.hop;
 
   if (kart.driftDir) {
