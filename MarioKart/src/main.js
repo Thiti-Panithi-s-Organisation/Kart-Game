@@ -90,11 +90,13 @@ function feel(events, got) {
   fx.used ||= events.used;
   fx.wiped ||= events.wiped;
   fx.pad ||= events.pad;
+  fx.airJump ||= events.airJump;
   if (events.pad) rumble(0.5, 150);
   if (got) rumble(0.3, 80);
   if (events.wiped) rumble(1, 400);
   if (events.respawned) snapCamera = true;
   if (events.landed) rumble(0.5, 120);
+  if (events.airJump) rumble(0.35, 90);
   if (events.used) rumble(0.6, 200);
   if (events.bump) rumble(Math.min(1, events.bump / 20), 120);
   if (events.boosted) rumble(0.4 + events.boosted * 0.2, 200);
