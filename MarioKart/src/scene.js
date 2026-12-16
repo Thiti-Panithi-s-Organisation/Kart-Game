@@ -6,6 +6,7 @@ import { drawIcon, POWERS } from './powers.js';
 import { buildRacer, animateRacer, throwAway, loadKarts } from './racer.js';
 import { buildWorld, buildSky, loadProps, wind, SUN, BIOMES } from './world.js';
 import { createParticles, createSkids, createPost } from './effects.js';
+import { TUNNEL_HEIGHT } from './track.js';
 
 const SPARKS = ['#fff4d6', '#3dff8a', '#ffd21f', '#ff3df0']; // dust, then boost levels 1 to 3
 const QUALITY_KEY = 'kart-graphics';
@@ -282,7 +283,10 @@ export function createScene() {
         z + sz * (ahead * pc - above * ps),
       );
       place(-away, up, camera.position);
-      camera.position.y = Math.max(0.8, camera.position.y);
+      // Never under the ground. Down the mine that is the mine's floor, and under its roof too.
+      const floor = track && info.branch >= 0 ? track.locate(x, z, info.branch).ground : 0;
+      camera.position.y = Math.max(floor + 0.8, camera.position.y);
+      if (floor < -5) camera.position.y = Math.min(camera.position.y, floor + TUNNEL_HEIGHT - 1);
       place(5, 1.3, look);
       camera.up.set(-sx * ps, pc, -sz * ps);
       if (info.crashing) {

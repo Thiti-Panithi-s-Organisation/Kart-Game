@@ -165,7 +165,7 @@ function makePath(points, closed) {
     return { ...a, x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
   }
 
-  return { samples, length, nearest, pointAt };
+  return { samples, length, nearest, pointAt, closed };
 }
 
 // A steady slope with rounded ends (the first and last fifth ease in and out), so the steepest
@@ -452,6 +452,19 @@ export function createTrack({ points, ramps, loops, pads, strips, canyons, bridg
     return onMain;
   }
 
+  // The top of the rock at a spot: the ground, or down a canyon's leaning wall to its floor.
+  const rockAt = (x, z) => {
+    let y = 0;
+    for (const c of canyons) {
+      const { d, hw } = c.dist(x, z);
+      if (d >= hw) continue;
+      const shelf = Math.min(hw * 0.35, 18);
+      const t = hw - d >= shelf ? 1 : ((hw - d) / shelf) ** (1 / 1.4);
+      y = Math.min(y, -c.depth * t);
+    }
+    return y;
+  };
+
   // The ground away from the road: flat, apart from canyons and river beds.
   const terrainAt = (x, z) => {
     const c = canyons.find((k) => k.inside(x, z));
@@ -459,7 +472,7 @@ export function createTrack({ points, ramps, loops, pads, strips, canyons, bridg
   };
 
   return {
-    samples, length, ramps, loops, pads, canyons, bridges, arches, branches, nearest, pointAt, groundAt, terrainAt, locate,
+    samples, length, ramps, loops, pads, canyons, bridges, arches, branches, nearest, pointAt, groundAt, terrainAt, rockAt, locate,
     loopPoint, funnelAt,
   };
 }

@@ -317,7 +317,7 @@ export function stepKart(kart, input, dt, track, T) {
     }
   }
   // Inside a tunnel the roof stops a jump.
-  const roof = sunk && track.terrainAt(near.x, near.z) - ground > TUNNEL_HEIGHT ? ground + TUNNEL_HEIGHT - 1.6 : Infinity;
+  const roof = sunk && track.rockAt(near.x, near.z) - ground > TUNNEL_HEIGHT ? ground + TUNNEL_HEIGHT - 1.6 : Infinity;
   if (kart.y > roof) {
     kart.y = roof;
     kart.vy = Math.min(kart.vy, 0);
