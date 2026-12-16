@@ -190,11 +190,29 @@ const FinishShader = {
 };
 
 // high: glow, smoothed edges and speed blur. Low keeps only the colour grade, so both look alike.
+const CleanShader = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse;
+    varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      bool bad = any(isnan(c)) || any(isinf(c));
+      gl_FragColor = bad ? vec4(0.0, 0.0, 0.0, 1.0) : min(c, vec4(64.0));
+    }`,
+};
+
 export function createPost(renderer, scene, camera, high = true) {
   const size = renderer.getDrawingBufferSize(new THREE.Vector2());
   const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: high ? 4 : 0 });
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
+  // A pixel that came out NaN or infinite (a shader dividing by zero on some GPU) would be smeared
+  // by the glow into black squares. Replace any such pixel first, so it stays a single dot.
+  if (high) composer.addPass(new ShaderPass(CleanShader));
   if (high) composer.addPass(new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.55, 0.45, 1.0));
   const finish = new ShaderPass(FinishShader);
   finish.uniforms.uBlur.value = high ? 1 : 0;
