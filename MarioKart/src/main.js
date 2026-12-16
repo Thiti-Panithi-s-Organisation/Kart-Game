@@ -312,7 +312,7 @@ function frame(now) {
       onGrass: kart.onGrass || kart.onDirt, branch: kart.branch, finished: !!r.finished,
     };
   });
-  const follow = locals.map((r) => ({ id: r.id, nearLoop: !!r.kart.loop || loopAhead(45, r.kart), snapCamera: r.snapCamera }));
+  const follow = locals.map((r) => ({ id: r.id, snapCamera: r.snapCamera }));
   scene.render(dt, shown, follow);
   for (const r of racers) {
     r.snapCamera = false;
