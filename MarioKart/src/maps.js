@@ -85,28 +85,61 @@ export const BUILT_IN = [
       { water: true, depth: 6, points: [[120, -520, 8], [110, -450, 13], [60, -250, 14], [130, -60, 14], [60, 150, 13], [120, 330, 12], [75, 520, 10], [65, 590, 6]] },
       { water: true, depth: 6, points: [[1140, 255, 6], [1180, 250, 12], [1350, 200, 14], [1550, 280, 14], [1750, 230, 13], [1950, 300, 12], [2010, 320, 6]] },
     ],
-    // Free-flowing points: the spline through them does the curving. The only straight runs are
-    // the two crossings, which meet the canyon head on.
+    // Free-flowing points: the spline through them does the curving. The straight runs are the
+    // two crossings, which meet the canyon head on, and the 1 km Boost Run (its points sit on one line).
     points: [
       [-740, 40], [-690, 140], [-640, 240], // start
       [-540, 310], [-420, 330], [-300, 360], [-245, 410], [-236, 460],
       [-236, 520], [-236, 600], [-234, 680], // the canyon jump
       [-215, 770], [-150, 840], [-40, 870], [90, 880], [230, 905],
-      [370, 960], [480, 1050], [570, 1150], [640, 1195], [700, 1160], // the teardrop hairpin
-      [712, 1060], [708, 960], [707, 820], [707, 700], [707, 600], [707, 500], [710, 400], // down, over the bridge
-      [760, 310], [880, 280], [1040, 370], [1220, 480], [1390, 570],
+      [370, 960], [500, 1030], [620, 1105], [720, 1180], [790, 1210], [850, 1170], // the teardrop hairpin
+      [862, 1060], [858, 960], [857, 820], [857, 700], [857, 600], [857, 500], [860, 400], // down, over the bridge
+      [890, 320], [960, 290], [1060, 360], [1220, 480], [1390, 570],
       [1470, 690], [1430, 800], [1330, 860], // round the east tip
       [1380, 960], [1520, 1000], [1630, 945], [1690, 840], // the Sky Ramp: up into the clouds...
       [1704, 720], [1706, 600], [1706, 480], [1704, 360], [1700, 240], // ...and a long glide down, over a river
-      [1665, 110], [1560, 35], [1420, 5], [1250, -15], [1060, -50], [950, -78], // home...
-      [880, -62], [835, -18], [775, 80], [690, 220], [605, 360], [545, 458], // ...flat out into the middle...
+      [1698, 120], [1712, 0], [1760, -110], [1800, -240], [1770, -370], [1700, -470], // south, snaking...
+      [1660, -590], [1610, -700], [1520, -780], [1410, -805], [1310, -775], [1240, -705], // ...and sweeping round...
+      [1195, -609], [1091, -439], [987, -268], [883, -97], [779, 74], [675, 245],
+      [545, 458], // ...into the Boost Run: 1 km of pads, dead straight into the middle...
       [505, 525], [460, 572], [415, 568], [392, 520], // ...hairpin on the canyon's lip...
-      [375, 430], [325, 345], [262, 268], [228, 170], [242, 65], [222, -35], // ...and a swerve back out
-      [100, -140], [-40, -105], [-240, -165], // ...and the waves
+      [340, 448], [250, 425], [160, 428], [98, 428], // ...west over the river...
+      [68, 433], [48, 452], [36, 482], [-5, 516], [-60, 526], [-110, 507], [-143, 468], [-151, 420], [-143, 390], // ...up round Mine Mesa...
+      [-120, 375], [-95, 365], [-70, 341], // ...over the top and off the edge...
+      [-40, 312], [0, 270], [20, 190], [10, 80], // ...down to the plain...
+      [-40, -105], [-240, -165], // ...and the waves
       [-430, -110], [-600, -60], [-720, -40],
     ],
-    loops: [{ near: [-680, 160] }, { near: [707, 1000] }],
-    bridges: [{ near: [707, 550] }, { near: [95, -140] }, { near: [1700, 245] }],
+    // The canyon crossing splits three ways: the jump in the middle, a bridge round to the left,
+    // and a mineshaft to the right that dives under the rim, runs along the canyon floor and
+    // climbs out the far side. Dirt down there: slower unless your racer is good off-road.
+    splits: [
+      {
+        name: 'bridge', from: [-640, 240], to: [-150, 840], width: 5, padEvery: 55,
+        via: [[-655, 335], [-615, 445], [-560, 555], [-520, 640], [-492, 712], [-455, 785], [-385, 832], [-285, 852]],
+      },
+      {
+        name: 'mineshaft', from: [-330, 352], to: [230, 905], surface: 'dirt', width: 6.4,
+        via: [[-262, 370], [-200, 400], [-150, 460], [-115, 528], [-88, 570], [-55, 614], [-24, 652], [8, 700],
+          [52, 768], [102, 832], [165, 878]],
+        heights: [[-220, 387, 0], [-88, 570, -44.9], [-9, 673, -44.9], [122, 849, 0]],
+      },
+    ],
+    // Mine Mesa: the mine runs under it, and late in the lap the road spirals up its side, crosses
+    // the top and launches off the far edge.
+    mountains: [
+      { x: -60, z: 420, height: 32, top: 80, foot: 120, bulge: [[188, 40]] },
+      // Two rolling hills the road rides straight over: a big one on the way south, a small one near home.
+      { x: 1765, z: -120, height: 16, top: 12, foot: 150, hill: true },
+      { x: -575, z: -75, height: 8, top: 8, foot: 115, hill: true },
+    ],
+    heights: [
+      [68, 433, 0], [-151, 420, 25], [-110, 370, 32], [-72, 343, 32.5, 'gap'], [10, 250, 0],
+      [1698, 120, 0, 'ground'], [1700, -470, 0], [-430, -110, 0, 'ground'], [-720, -40, 0],
+    ],
+    loops: [{ near: [-680, 160] }, { near: [857, 1000] }],
+    strips: [{ from: [1138, -516], to: [618, 338] }],
+    bridges: [{ near: [857, 600] }, { near: [98, 428] }, { near: [1700, 245] }],
     arches: [{ near: [230, 905] }, { near: [690, 220] }, { near: [-420, 330] }],
     // The canyon jump, the Sky Ramp, a mega ramp and jumps that curve with the road.
     ramps: [

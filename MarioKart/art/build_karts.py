@@ -1,10 +1,11 @@
-# Builds the five cart bodies in Blender and exports them as assets/karts.glb (one node per cart).
+# Builds the vehicle bodies in Blender and exports them as assets/karts.glb (one node per vehicle).
 # Run:  blender -b -P art/build_karts.py     (or: python art/build_karts.py with the bpy module)
 # Optional: --preview path.png renders a line-up with stand-in wheels and drivers.
 #
 # Positions below are written in GAME coordinates: x right, y up, z forwards (the kart's nose is +z).
 # G() turns them into Blender's (x, -z, y); the glTF export turns them back.
-# Wheels, flames, wings and the driver are added by the game (src/racer.js), because they move.
+# Wheels, engine, glider and the driver are added by the game (src/racer.js): they move, or are
+# chosen separately in the garage. LAYOUT below must match VEHICLES in src/racer.js.
 
 import bpy, bmesh, math, os, sys
 from mathutils import Vector
@@ -128,197 +129,200 @@ def glow(color, name):
     return mat(name, srgb(color), 0.3, 0, 2.0)
 
 
-# --- The carts. Each returns its parts. seat: how high the driver sits (matches SEATS in racer.js).
 
-def cart_tub():
-    """Bubble Tub: a claw-foot bathtub with a rubber duck on the front."""
-    enamel = mat('tub_enamel', srgb('#18b8ad'), 0.18)
-    inner = mat('tub_inner', srgb('#fff6e6'), 0.25)
-    gold = mat('tub_gold', srgb('#ffc93c'), 0.2, 1.0)
-    duck = mat('duck', srgb('#ffd21f'), 0.3)
-    beak = mat('beak', srgb('#ff7a1a'), 0.35)
-    foam = mat('foam', srgb('#ffffff'), 0.6)
+def paint(name, color, rough=0.28):
+    return mat(name, srgb(color), rough, 0.1)
+
+
+def frame_tube(a, b, r, material, verts=12):
+    """A round bar from game point a to game point b."""
+    a, b = G(*a), G(*b)
+    d = b - a
+    bpy.ops.mesh.primitive_cylinder_add(vertices=verts, radius=r, depth=d.length, location=(a + b) / 2)
+    o = bpy.context.object
+    o.rotation_mode = 'QUATERNION'
+    o.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(d.normalized())
+    bpy.ops.object.transform_apply(rotation=True)
+    return finish(o, material, 0, angle=60)
+
+
+def seat(at, material, back=True):
+    parts = [box((0.8, 0.16, 0.7), at, material, 0.07)]
+    if back:
+        parts.append(box((0.8, 0.75, 0.16), (at[0], at[1] + 0.4, at[2] - 0.38), material, 0.07, rot=(-0.2, 0, 0)))
+    return parts
+
+
+# --- The vehicles. Each returns its parts.
+
+def go_kart():
+    """Go-Kart: an open tube frame, side pods and a bumper all round. Low and light."""
+    red = paint('kart_red', '#ff3d4a')
+    white = paint('kart_white', '#fff6e6')
+    parts = [box((1.15, 0.1, 2.5), (0, 0.32, 0), dark(), 0.04)]  # floor pan
+    parts.append(box((1.0, 0.34, 0.7), (0, 0.52, 1.0), red, 0.15, subsurf=1))  # nose
+    for x in (-0.68, 0.68):
+        parts.append(box((0.34, 0.3, 1.2), (x, 0.48, 0.05), red, 0.12, subsurf=1))  # side pods
+        parts.append(box((0.08, 0.06, 1.0), (x * 1.05, 0.66, 0.05), white, 0.02))  # stripe
+    parts.append(frame_tube((-0.9, 0.38, 1.4), (0.9, 0.38, 1.4), 0.06, chrome()))  # front bumper
+    parts.append(frame_tube((-0.95, 0.4, -1.3), (0.95, 0.4, -1.3), 0.07, chrome()))  # rear bumper
+    parts += seat((0, 0.45, -0.3), dark())
+    parts.append(frame_tube((0, 0.55, 0.75), (0, 0.95, 0.45), 0.04, dark()))  # steering column
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.2, minor_radius=0.035, location=G(0, 0.98, 0.42),
+                                     rotation=(math.radians(60), 0, 0))
+    parts.append(finish(bpy.context.object, dark(), angle=180))
+    parts.append(tube(0.17, 0.17, 0.05, (0, 0.68, 1.36), white, 'z'))  # number plate
+    return parts
+
+
+def motorbike():
+    """Motorbike: tank, saddle, a fairing and a long fork. Two wheels, one behind the other."""
+    blue = paint('moto_blue', '#2f6bff')
+    yellow = paint('moto_yellow', '#ffd21f')
     parts = []
-    # The tub: a rounded box, hollowed out, with a rolled rim.
+    parts.append(ball(0.42, (0, 0.95, 0.35), blue, (0.75, 0.6, 1.3)))  # tank
+    parts.append(box((0.42, 0.14, 0.9), (0, 0.98, -0.45), dark(), 0.07, subsurf=1))  # saddle
+    parts.append(box((0.34, 0.42, 0.9), (0, 0.66, -0.15), dark(), 0.1))  # engine block
+    for z in (-0.35, -0.15, 0.05):
+        parts.append(box((0.44, 0.05, 0.12), (0, 0.66, z), chrome(), 0.02))  # cooling fins
+    # Fairing: a rounded nose with a little windscreen
+    parts.append(ball(0.42, (0, 1.05, 0.95), yellow, (0.8, 0.85, 0.75)))
+    parts.append(box((0.5, 0.35, 0.06), (0, 1.45, 0.95), mat('screen', srgb('#9fe8ff'), 0.05), 0.02, rot=(-0.5, 0, 0)))
+    parts.append(ball(0.1, (0, 1.05, 1.28), glow('#fff2b0', 'headlight')))
+    # Fork down to the front wheel, swingarm back to the rear one
+    for x in (-0.16, 0.16):
+        parts.append(frame_tube((x, 1.2, 0.95), (x, 0.5, 1.12), 0.045, chrome()))
+        parts.append(frame_tube((x, 0.6, -0.4), (x, 0.5, -1.0), 0.05, dark()))
+    parts.append(frame_tube((-0.45, 1.35, 0.85), (0.45, 1.35, 0.85), 0.035, dark()))  # handlebars
+    parts.append(box((0.38, 0.08, 0.6), (0, 0.98, -1.05), blue, 0.04, rot=(0.25, 0, 0)))  # rear fender
+    parts.append(box((0.36, 0.06, 0.45), (0, 1.02, 1.12), blue, 0.03, rot=(-0.2, 0, 0)))  # front fender
+    return parts
+
+
+def muscle_car():
+    """Muscle Car: long bonnet with a scoop, fat haunches, a spoiler. Open top, so you can see the driver."""
+    orange = paint('muscle_orange', '#ff7a1a', 0.2)
+    black = paint('muscle_stripe', '#1a1626', 0.25)
+    parts = []
     bpy.ops.mesh.primitive_cube_add(size=1, location=G(0, 0.72, 0))
-    t = bpy.context.object
-    t.scale = (1.5, 2.6, 0.62)
+    b = bpy.context.object
+    b.scale = (1.75, 3.2, 0.55)
     bpy.ops.object.transform_apply(scale=True)
     bm = bmesh.new()
-    bm.from_mesh(t.data)
+    bm.from_mesh(b.data)
+    for v in bm.verts:  # wedge: lower at the nose
+        if v.co.y < 0 and v.co.z > 0:
+            v.co.z -= 0.12
     top = [f for f in bm.faces if f.normal.z > 0.9]
-    bmesh.ops.inset_region(bm, faces=top, thickness=0.12)
-    bmesh.ops.translate(bm, vec=(0, 0, -0.45), verts=list({v for f in top for v in f.verts}))
-    for v in bm.verts:  # tapered: narrower at the bottom
-        if v.co.z < 0.5:
-            v.co.x *= 0.86
-            v.co.y *= 0.92
-    bm.to_mesh(t.data)
+    bmesh.ops.inset_region(bm, faces=top, thickness=0.14)
+    cockpit = [v for f in top for v in f.verts if -0.75 < v.co.y < 0.55]
+    bm.to_mesh(b.data)
     bm.free()
-    parts.append(finish(t, enamel, 0.1, 3, 1))
-    parts.append(box((1.36, 0.08, 2.44), (0, 0.66, 0), inner, 0.03))
-    for z in (-1.05, 1.05):  # rolled rim at both ends
-        parts.append(tube(0.12, 0.12, 1.55, (0, 1.05, z), inner, 'x'))
-    for x in (-0.76, 0.76):
-        parts.append(tube(0.1, 0.1, 2.5, (x, 1.05, 0), inner, 'z'))
-    # Golden claw feet
+    parts.append(finish(b, orange, 0.12, 3, 1))
+    parts.append(box((1.3, 0.3, 1.0), (0, 0.95, -0.2), dark(), 0.1))  # cockpit tub
+    for x in (-0.25, 0.25):
+        parts.append(box((0.18, 0.02, 3.1), (x, 1.0, 0), black, 0.01))  # racing stripes
+    parts.append(box((0.5, 0.18, 0.6), (0, 1.07, 0.85), dark(), 0.08))  # bonnet scoop
+    parts.append(box((1.4, 0.4, 0.05), (0, 1.22, 0.38), mat('screen', srgb('#9fe8ff'), 0.05), 0.02, rot=(-0.45, 0, 0)))
+    parts.append(box((1.7, 0.06, 0.35), (0, 1.3, -1.5), orange, 0.03))  # spoiler
+    for x in (-0.7, 0.7):
+        parts.append(box((0.06, 0.3, 0.12), (x, 1.15, -1.5), dark(), 0.02))
     for x in (-0.6, 0.6):
-        for z in (-0.95, 0.95):
-            parts.append(ball(0.17, (x, 0.32, z), gold, (1, 0.8, 1.3)))
-    # Bubbles of foam spilling over the back
-    for i, (x, y, z, r) in enumerate([(-0.4, 1.12, -0.9, 0.24), (0.1, 1.18, -1.0, 0.3), (0.5, 1.1, -0.85, 0.22), (0.25, 1.3, -0.75, 0.18), (-0.15, 1.28, -0.7, 0.16)]):
-        parts.append(ball(r, (x, y, z), foam, segs=16))
-    # The rubber duck hood ornament
-    parts.append(ball(0.26, (0, 1.22, 1.08), duck, (1, 0.8, 1.3)))
-    parts.append(ball(0.17, (0, 1.5, 1.22), duck))
-    parts.append(ball(0.08, (0, 1.47, 1.42), beak, (1.2, 0.5, 1.2)))
-    for x in (-0.08, 0.08):
-        parts.append(ball(0.035, (x, 1.56, 1.36), dark(), segs=12))
-    # Golden taps on the back rim
-    parts.append(tube(0.06, 0.06, 0.4, (0, 1.25, -1.2), gold, 'x'))
-    return parts, 0.0
+        parts.append(ball(0.12, (x, 0.8, 1.6), glow('#fff2b0', 'headlight'), (1, 0.7, 0.4)))
+        parts.append(ball(0.1, (x, 0.85, -1.62), glow('#ff2848', 'taillight'), (1.2, 0.6, 0.3)))
+    parts.append(box((1.6, 0.18, 0.12), (0, 0.55, 1.62), chrome(), 0.05))  # bumper
+    return parts
 
 
-def cart_pickle():
-    """Pickle Rocket: a bumpy green rocket with fins and a big nozzle."""
-    skin = mat('pickle_skin', srgb('#4fa82e'), 0.4)
-    bump = mat('pickle_bump', srgb('#8fd14f'), 0.45)
-    fin = mat('rocket_fin', srgb('#ffc21a'), 0.25)
-    window = mat('window', srgb('#7fe3ff'), 0.05, 0, 0.4)
+def monster_truck():
+    """Monster Truck: a pickup on stilts, with a roll cage instead of a roof and a big push bar."""
+    green = paint('truck_green', '#3ecf5a', 0.3)
     parts = []
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=1, location=G(0, 0.72, 0.1), segments=32, ring_count=16)
-    hull = bpy.context.object
-    hull.scale = (0.66, 1.65, 0.58)
+    parts.append(box((1.6, 0.25, 2.9), (0, 0.95, 0), dark(), 0.06))  # chassis
+    parts.append(box((1.75, 0.55, 1.3), (0, 1.35, 0.75), green, 0.15, subsurf=1))  # bonnet and cab
+    parts.append(box((1.75, 0.5, 1.3), (0, 1.3, -0.85), green, 0.1))  # bed
+    parts.append(box((1.45, 0.1, 1.1), (0, 1.52, -0.85), dark(), 0.03))  # bed floor
+    for x in (-0.6, 0.6):
+        parts.append(frame_tube((x, 1.6, 0.2), (x, 2.4, -0.1), 0.06, chrome()))  # roll cage
+        parts.append(frame_tube((x, 1.55, -0.6), (x, 2.4, -0.3), 0.06, chrome()))
+    parts.append(frame_tube((-0.6, 2.4, -0.1), (0.6, 2.4, -0.1), 0.06, chrome()))
+    parts.append(frame_tube((-0.6, 2.4, -0.3), (0.6, 2.4, -0.3), 0.06, chrome()))
+    parts.append(box((1.95, 0.35, 0.18), (0, 1.0, 1.55), chrome(), 0.08))  # push bar
+    for x in (-0.55, -0.2, 0.2, 0.55):
+        parts.append(ball(0.1, (x, 2.47, -0.05), glow('#fff2b0', 'roof_light'), (1, 0.8, 0.6)))
+    # Shocks down to the axles
+    for x in (-0.75, 0.75):
+        for z in (-1.0, 1.0):
+            parts.append(frame_tube((x, 1.0, z), (x * 1.25, 0.75, z), 0.08, mat('shock', srgb('#ffd21f'), 0.3, 0.6)))
+    return parts
+
+
+def race_car():
+    """Race Car: an open-wheel single seater. Needle nose, front and rear wings, side pods."""
+    red = paint('race_red', '#e8174b', 0.18)
+    white = paint('race_white', '#ffffff', 0.25)
+    parts = []
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=1, location=G(0, 0.5, 0.2), segments=32, ring_count=16)
+    tub = bpy.context.object
+    tub.scale = (0.4, 1.9, 0.3)
     bpy.ops.object.transform_apply(scale=True)
-    for v in hull.data.vertices:  # a slightly crooked pickle
-        v.co.z += 0.08 * math.sin(v.co.y * 1.4)
-    parts.append(finish(hull, skin, angle=180))
-    import random
-    rnd = random.Random(3)
-    for i in range(26):
-        a = rnd.uniform(-1.2, 1.2)
-        z = rnd.uniform(-1.3, 1.4)
-        f = math.sqrt(max(0.05, 1 - (z - 0.1) ** 2 / 1.65 ** 2))
-        x, y = math.sin(a) * 0.62 * f, 0.72 + math.cos(a) * 0.55 * f
-        if y < 0.75:
-            continue
-        parts.append(ball(0.07, (x, y, z), bump, segs=10))
-    # Fins
-    for x, rot in ((-0.62, 0.5), (0.62, -0.5)):
-        parts.append(box((0.08, 0.7, 0.75), (x, 0.95, -1.2), fin, 0.03, rot=(0, 0, rot)))
-    parts.append(box((0.08, 0.85, 0.7), (0, 1.35, -1.2), fin, 0.03))
-    # Nozzle and nose cone
-    parts.append(tube(0.32, 0.42, 0.4, (0, 0.72, -1.72), chrome(), 'z'))
-    parts.append(ball(0.2, (0, 0.95, 1.55), window, (1, 0.6, 1)))
-    # Racing number disc on the sides
-    for x in (-0.64, 0.64):
-        parts.append(tube(0.24, 0.24, 0.04, (x, 0.85, 0.35), mat('disc', srgb('#ffffff'), 0.3), 'x'))
-    return parts, 0.1
+    parts.append(finish(tub, red, angle=180))
+    parts.append(box((0.4, 0.28, 1.2), (-0.55, 0.5, -0.3), red, 0.12, subsurf=1))  # side pods
+    parts.append(box((0.4, 0.28, 1.2), (0.55, 0.5, -0.3), red, 0.12, subsurf=1))
+    parts.append(box((1.9, 0.06, 0.45), (0, 0.28, 1.95), white, 0.02))  # front wing
+    for x in (-0.95, 0.95):
+        parts.append(box((0.05, 0.25, 0.5), (x, 0.36, 1.95), red, 0.02))
+    parts.append(box((1.5, 0.08, 0.42), (0, 1.35, -1.55), white, 0.03))  # rear wing
+    for x in (-0.6, 0.6):
+        parts.append(box((0.06, 0.75, 0.5), (x, 1.0, -1.5), red, 0.03))
+    parts.append(box((0.38, 0.45, 0.7), (0, 0.95, -0.85), red, 0.15, subsurf=1))  # air box behind the driver
+    parts.append(box((0.55, 0.06, 0.9), (0, 0.72, 0.1), dark(), 0.03))  # cockpit rim
+    parts.append(tube(0.15, 0.15, 0.03, (0.42, 0.56, 1.0), white, 'x'))  # number
+    return parts
 
 
-def cart_toast():
-    """Turbo Toast: a thick slice of toast, golden on top, with butter and toast-slice spoilers."""
-    crust = mat('crust', srgb('#a85f2a'), 0.6)
-    bread = mat('bread', srgb('#f2c17a'), 0.55)
-    butter = mat('butter', srgb('#ffe066'), 0.15)
-    jam = mat('jam', srgb('#e8174b'), 0.1)
+def dune_buggy():
+    """Dune Buggy: a roll cage over a small tub, a spare wheel and a light bar."""
+    sand = paint('buggy_yellow', '#ffc21a', 0.35)
+    cage = paint('buggy_cage', '#ff5fa2', 0.3)
     parts = []
-    parts.append(box((1.55, 0.42, 2.45), (0, 0.6, 0), crust, 0.2, subsurf=1))
-    parts.append(box((1.32, 0.12, 2.2), (0, 0.84, 0), bread, 0.06))
-    # Toasty grill marks
-    for z in (-0.6, -0.1, 0.4, 0.9):
-        parts.append(box((1.1, 0.03, 0.1), (0, 0.91, z), crust, 0.01))
-    parts.append(box((0.55, 0.16, 0.55), (0.12, 0.98, 0.7), butter, 0.06, rot=(0, 0.4, 0)))
-    parts.append(ball(0.22, (-0.3, 0.92, 0.1), jam, (1.3, 0.25, 1.1)))
-    # Two slices of toast stood up at the back as wings
-    for z in (-1.0, -1.28):
-        parts.append(box((1.35, 0.85, 0.18), (0, 1.15, z), crust, 0.08, subsurf=1))
-        parts.append(box((1.12, 0.66, 0.2), (0, 1.15, z), bread, 0.04))
-    return parts, 0.05
+    parts.append(box((1.3, 0.4, 2.3), (0, 0.85, 0), sand, 0.18, subsurf=1))  # tub
+    parts.append(box((1.0, 0.12, 1.3), (0, 1.03, -0.15), dark(), 0.04))
+    parts.append(box((1.1, 0.3, 0.6), (0, 0.85, 1.25), sand, 0.12, rot=(0.35, 0, 0)))  # sloped nose
+    corners = [(-0.6, 1.0, 0.6), (0.6, 1.0, 0.6), (-0.6, 1.0, -0.95), (0.6, 1.0, -0.95)]
+    tops = [(-0.5, 2.15, 0.25), (0.5, 2.15, 0.25), (-0.5, 2.15, -0.75), (0.5, 2.15, -0.75)]
+    for a, b in zip(corners, tops):
+        parts.append(frame_tube(a, b, 0.06, cage))
+    for a, b in ((0, 1), (2, 3), (0, 2), (1, 3)):
+        parts.append(frame_tube(tops[a], tops[b], 0.06, cage))
+    for x in (-0.35, -0.12, 0.12, 0.35):
+        parts.append(ball(0.08, (x, 2.24, 0.25), glow('#fff2b0', 'light_bar'), (1, 0.8, 0.5)))
+    # Spare tyre on the back
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.32, minor_radius=0.13, location=G(0, 1.25, -1.25),
+                                     rotation=(math.radians(90), 0, 0))
+    parts.append(finish(bpy.context.object, mat('p_tyre', srgb('#221d2e'), 0.85), angle=180))
+    return parts
 
 
-def cart_muffin():
-    """Mud Muffin: a blueberry muffin in a pleated paper cup, on monster wheels."""
-    paper = mat('cup_paper', srgb('#ff5fa2'), 0.45)
-    top = mat('muffin_top', srgb('#9b5a32'), 0.7)
-    berry = mat('blueberry', srgb('#3b3fb8'), 0.2)
-    sugar = mat('sugar', srgb('#ffffff'), 0.5)
-    parts = []
-    # Pleated cup: a cone with ridges pushed out.
-    bpy.ops.mesh.primitive_cone_add(vertices=40, radius1=0.68, radius2=1.0, depth=0.8, location=G(0, 0.78, 0))
-    cup = bpy.context.object
-    for v in cup.data.vertices:
-        a = math.atan2(v.co.y, v.co.x)
-        k = 1 + 0.06 * (1 if int((a + math.pi) / (2 * math.pi) * 40) % 2 else -1)
-        v.co.x *= k
-        v.co.y *= k
-    parts.append(finish(cup, paper, 0.02, 1, angle=25))
-    # Muffin top, puffy and lumpy
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=4, radius=1.1, location=G(0, 1.18, 0))
-    dome = bpy.context.object
-    from mathutils import noise
-    for v in dome.data.vertices:
-        v.co += v.co.normalized() * noise.noise(v.co * 2.2) * 0.12
-        v.co.z = max(v.co.z * 0.5, -0.05)
-    parts.append(finish(dome, top, angle=180))
-    import random
-    rnd = random.Random(8)
-    for i in range(14):
-        a = rnd.uniform(0, math.tau)
-        d = rnd.uniform(0.15, 0.85)
-        y = 1.18 + 0.5 * math.sqrt(max(0, 1 - (d / 1.1) ** 2))
-        parts.append(ball(0.11, (math.cos(a) * d, y, math.sin(a) * d), berry, segs=14))
-    for i in range(30):
-        a = rnd.uniform(0, math.tau)
-        d = rnd.uniform(0.1, 0.9)
-        y = 1.2 + 0.5 * math.sqrt(max(0, 1 - (d / 1.1) ** 2))
-        parts.append(box((0.07, 0.05, 0.12), (math.cos(a) * d, y, math.sin(a) * d), sugar, 0.01, rot=(0, a, 0)))
-    # Chunky axles for the monster wheels
-    for z in (-0.85, 0.85):
-        parts.append(tube(0.12, 0.12, 2.0, (0, 0.66, z), chrome(), 'x'))
-    return parts, 0.35
-
-
-def cart_sneaker():
-    """Speedy Sneaker: a running shoe with a thick sole, laces and racing stripes."""
-    sole = mat('sole', srgb('#ffffff'), 0.5)
-    tread = mat('tread', srgb('#ff3d6e'), 0.6)
-    upper = mat('upper', srgb('#2f7bff'), 0.35)
-    stripe = mat('stripe', srgb('#ffd21f'), 0.3)
-    lace = mat('lace', srgb('#ffffff'), 0.6)
-    parts = []
-    parts.append(box((1.35, 0.3, 2.85), (0, 0.42, 0.1), sole, 0.13, subsurf=1))
-    parts.append(box((1.38, 0.08, 2.9), (0, 0.26, 0.1), tread, 0.04))
-    # The upper: a smooth lump from heel to toe
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=1, location=G(0, 0.66, -0.2), segments=32, ring_count=16)
-    up = bpy.context.object
-    up.scale = (0.62, 1.35, 0.55)
-    bpy.ops.object.transform_apply(scale=True)
-    for v in up.data.vertices:
-        v.co.z = max(v.co.z, -0.05)  # flat underside
-        if v.co.y < -0.6:  # lower, rounder toe
-            v.co.z *= 0.75
-    parts.append(finish(up, upper, angle=180))
-    parts.append(ball(0.58, (0, 0.6, 1.0), sole, (1.05, 0.62, 0.85)))  # toe cap
-    parts.append(box((1.1, 0.55, 0.35), (0, 1.12, -1.15), upper, 0.14))  # heel collar
-    parts.append(box((0.9, 0.3, 0.3), (0, 1.35, -1.25), tread, 0.12))  # heel tab
-    for z in (0.15, 0.38, 0.6):
-        parts.append(box((0.72, 0.06, 0.07), (0, 1.12 - z * 0.25, z), lace, 0.02, rot=(0.25, 0, 0)))
-    for x in (-0.61, 0.61):  # racing stripes
-        parts.append(box((0.04, 0.12, 1.3), (x, 0.75, -0.15), stripe, 0.02, rot=(0.35, 0, 0)))
-    return parts, 0.05
-
-
-CARTS = {'tub': cart_tub, 'pickle': cart_pickle, 'toast': cart_toast, 'muffin': cart_muffin, 'sneaker': cart_sneaker}
-WHEEL = {'tub': 0.45, 'pickle': 0.4, 'toast': 0.42, 'muffin': 0.66, 'sneaker': 0.42}
+VEHICLES = {'kart': go_kart, 'moto': motorbike, 'muscle': muscle_car, 'truck': monster_truck,
+            'racer': race_car, 'buggy': dune_buggy}
+# Wheels for the preview only: [x, z, radius]. The game has its own copy in src/racer.js.
+LAYOUT = {
+    'kart': [(-0.82, 0.95, 0.34), (0.82, 0.95, 0.34), (-0.88, -0.9, 0.4), (0.88, -0.9, 0.4)],
+    'moto': [(0, 1.15, 0.5), (0, -1.05, 0.5)],
+    'muscle': [(-0.9, 1.05, 0.45), (0.9, 1.05, 0.45), (-0.92, -1.05, 0.48), (0.92, -1.05, 0.48)],
+    'truck': [(-1.15, 1.0, 0.75), (1.15, 1.0, 0.75), (-1.15, -1.0, 0.75), (1.15, -1.0, 0.75)],
+    'racer': [(-0.95, 1.2, 0.38), (0.95, 1.2, 0.38), (-0.98, -1.0, 0.46), (0.98, -1.0, 0.46)],
+    'buggy': [(-0.95, 1.0, 0.55), (0.95, 1.0, 0.55), (-0.98, -0.95, 0.58), (0.98, -0.95, 0.58)],
+}
+SEAT = {'kart': (-0.45, -0.3), 'moto': (0.05, -0.35), 'muscle': (-0.15, -0.2), 'truck': (0.55, -0.2),
+        'racer': (-0.4, -0.25), 'buggy': (0.05, -0.2)}  # driver height change and z
 
 
 def build():
     objs = []
-    for name, fn in CARTS.items():
-        parts, seat = fn()
-        o = join(parts, f'cart_{name}')
-        objs.append(o)
+    for name, fn in VEHICLES.items():
+        objs.append(join(fn(), f'cart_{name}'))
     return objs
 
 
@@ -338,28 +342,26 @@ def preview(objs, path):
     hub = mat('p_hub', srgb('#ffd21f'), 0.2, 1)
     blob = mat('p_driver', srgb('#b79ced'), 0.35)
     eye = mat('p_eye', srgb('#ffffff'), 0.2)
-    seats = {'tub': 0, 'pickle': 0.1, 'toast': 0.05, 'muffin': 0.35, 'sneaker': 0.05}
     for i, o in enumerate(objs):
         name = o.name.split('_')[1]
-        ox = (i - 2) * 3.4
+        ox = (i - (len(objs) - 1) / 2) * 3.6
         o.location = G(ox, 0, 0)
-        w = WHEEL[name]
-        for x, z in ((-0.9, 0.85), (0.9, 0.85), (-0.95, -0.85), (0.95, -0.85)):
+        for x, z, w in LAYOUT[name]:
             tube(w, w, 0.4, (ox + x, w, z), tyre, 'x', 32, 0.08)
             tube(w * 0.55, w * 0.55, 0.44, (ox + x, w, z), hub, 'x', 20, 0.02)
-        s = seats[name]
-        ball(0.55, (ox, 1.3 + s, -0.25), blob, (1, 1.2, 1))
-        ball(0.24, (ox, 1.5 + s, 0.2), eye)
-        ball(0.11, (ox, 1.5 + s, 0.4), dark(), segs=12)
+        s, dz = SEAT[name]
+        ball(0.55, (ox, 1.3 + s, dz), blob, (1, 1.2, 1))
+        ball(0.24, (ox, 1.5 + s, dz + 0.45), eye)
+        ball(0.11, (ox, 1.5 + s, dz + 0.65), dark(), segs=12)
     bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, 0))
     g = bpy.context.object
     g.data.materials.append(mat('p_ground', srgb('#ffffff'), 0.6))
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'
     sc.cycles.device = 'CPU'
-    sc.cycles.samples = 64
+    sc.cycles.samples = 48
     sc.cycles.use_denoising = True
-    sc.render.resolution_x, sc.render.resolution_y = 1800, 760
+    sc.render.resolution_x, sc.render.resolution_y = 2000, 640
     sc.view_settings.view_transform = 'Standard'
     w = bpy.data.worlds.new('w')
     sc.world = w
@@ -369,9 +371,8 @@ def preview(objs, path):
     bpy.ops.object.light_add(type='SUN', rotation=(math.radians(50), 0, math.radians(-30)))
     bpy.context.object.data.energy = 3.6
     bpy.context.object.data.angle = math.radians(1)
-    # Three-quarter front view
-    bpy.ops.object.camera_add(location=(3.5, -16.5, 6.5), rotation=(math.radians(70), 0, math.radians(12)))
-    bpy.context.object.data.lens = 36
+    bpy.ops.object.camera_add(location=(4, -21, 7.5), rotation=(math.radians(72), 0, math.radians(10)))
+    bpy.context.object.data.lens = 34
     sc.camera = bpy.context.object
     sc.render.filepath = path
     bpy.ops.render.render(write_still=True)

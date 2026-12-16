@@ -391,6 +391,9 @@ BUDGET = {'flowers': 260, 'bush': 600, 'rock': 300, 'mushroom': 800, 'cloud': 12
           'tree_palm': 1100, 'tree_cypress': 400}
 
 
+LOD = 0.22  # far copies keep this share of the triangles
+
+
 def decimate(o, budget):
     tris = sum(len(p.vertices) - 2 for p in o.data.polygons)
     if tris <= budget:
@@ -408,6 +411,13 @@ def export(name, fn):
         o = join(fn(random.Random(name + str(i))), f'{name}_{i}')
         decimate(o, BUDGET.get(name, 900))
         objs.append(o)
+        # A simple copy for far away: the game swaps it in past a short distance.
+        lod = o.copy()
+        lod.data = o.data.copy()
+        lod.name = f'{name}_{i}_lod'
+        bpy.context.collection.objects.link(lod)
+        decimate(lod, max(40, int(BUDGET.get(name, 900) * LOD)))
+        objs.append(lod)
     bpy.ops.object.select_all(action='DESELECT')
     for o in objs:
         o.select_set(True)

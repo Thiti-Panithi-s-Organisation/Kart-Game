@@ -6,15 +6,22 @@ import { drawIcon, POWERS } from './powers.js';
 import { buildRacer, animateRacer, throwAway, loadKarts } from './racer.js';
 import { buildWorld, buildSky, loadProps, wind, SUN, BIOMES } from './world.js';
 import { createParticles, createSkids, createPost } from './effects.js';
+import { TUNNEL_HEIGHT } from './track.js';
 
 const SPARKS = ['#fff4d6', '#3dff8a', '#ffd21f', '#ff3df0']; // dust, then boost levels 1 to 3
 const QUALITY_KEY = 'kart-graphics';
 const CONFETTI = ['#ff2d55', '#ffcc00', '#00c2ff', '#7c4dff', '#00e676', '#ff6d00'];
 
+// Most triangles to draw in a frame, shadows included. Far scenery thins out to stay under.
+const TRIANGLES_HIGH = 1_000_000;
+const TRIANGLES_LOW = 400_000;
+const LOW_EXPOSURE = 1.15;
+
 export function createScene() {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 1.05;
+  renderer.info.autoReset = false; // counted per frame, across the glow passes too
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap; // crisp edges
   document.body.prepend(renderer.domElement);
@@ -34,7 +41,7 @@ export function createScene() {
   let high = localStorage.getItem(QUALITY_KEY) !== 'low';
   let post = null;
   const resize = () => {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, high ? 2 : 1));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, high ? 1.5 : 1)); // 2x on retina screens costs a lot for little
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
@@ -44,7 +51,9 @@ export function createScene() {
     sun.shadow.mapSize.setScalar(high ? 4096 : 1536);
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
-    post = high ? createPost(renderer, scene, camera) : null;
+    post?.dispose?.();
+    post = createPost(renderer, scene, camera, high);
+    renderer.toneMappingExposure = high ? 1.05 : LOW_EXPOSURE; // no glow on low: a little brighter instead
     resize();
   };
   addEventListener('resize', resize);
@@ -64,6 +73,9 @@ export function createScene() {
   const shadow = blobShadow();
   scene.add(shadow);
 
+  let frame = 0; // counts frames, for jobs done every few
+  let detail = 1; // how far scenery reaches, 0.3 to 1
+  let triangles = 0; // drawn last frame, shadows included
   let camHeading = null;
   let camY = 0;
   let camPitch = 0; // follows the kart round a loop
@@ -94,6 +106,7 @@ export function createScene() {
   return {
     ready,
     root: scene, // for testing and exporting
+    renderer,
 
     // Swap to another map.
     load(newTrack, cubes, biomeName = 'meadow') {
@@ -120,9 +133,10 @@ export function createScene() {
       skids.clear();
     },
 
-    setRacer({ cart, wings }) {
+    // choice: the garage's { vehicle, engine, wheels, glider } parts
+    setRacer(choice) {
       if (kart) throwAway(kart.root);
-      kart = buildRacer(cart.id, wings.id);
+      kart = buildRacer(Object.fromEntries(Object.entries(choice).map(([kind, part]) => [kind, part.id])));
       scene.add(kart.root);
     },
 
@@ -206,7 +220,7 @@ export function createScene() {
             x: p.x - fwd[0] * 0.6, y: p.y, z: p.z - fwd[1] * 0.6,
             vx: -fwd[0] * (8 + Math.random() * 4) + (Math.random() - 0.5) * 2, vy: (Math.random() - 0.3) * 2,
             vz: -fwd[1] * (8 + Math.random() * 4) + (Math.random() - 0.5) * 2,
-            life: 0.25, size: 0.55, end: 0.1, color: Math.random() < 0.5 ? '#ff3df0' : '#ffb21f', bright: 3,
+            life: 0.25, size: 0.55, end: 0.1, color: kart.flameColors[Math.random() < 0.5 ? 0 : 1], bright: 3,
           });
         }
       }
@@ -236,7 +250,7 @@ export function createScene() {
 
       // The kart's own soft shadow, so you can always tell where you will land.
       if (track && !info.looping && !info.crashing) {
-        const ground = track.groundAt(track.nearest(x, z).at);
+        const ground = track.locate(x, z, info.branch ?? -1).ground;
         const height = Math.max(0, y - ground);
         shadow.visible = true;
         shadow.position.set(x, ground + 0.1, z);
@@ -270,7 +284,10 @@ export function createScene() {
         z + sz * (ahead * pc - above * ps),
       );
       place(-away, up, camera.position);
-      camera.position.y = Math.max(0.8, camera.position.y);
+      // Never under the ground. Down the mine that is the mine's floor, and under its roof too.
+      const floor = track && info.branch >= 0 ? track.locate(x, z, info.branch).ground : 0;
+      camera.position.y = Math.max(floor + 0.8, camera.position.y);
+      if (floor < -5) camera.position.y = Math.min(camera.position.y, floor + TUNNEL_HEIGHT - 1);
       place(5, 1.3, look);
       camera.up.set(-sx * ps, pc, -sz * ps);
       if (info.crashing) {
@@ -298,12 +315,21 @@ export function createScene() {
       sun.target.position.set(x, y, z);
       sky.position.copy(camera.position);
       if (world.userData.clouds) world.userData.clouds.rotation.y = clock * 0.004;
+      // Keep within the triangle budget: draw less far scenery when over, more when there is room.
+      if ((frame = (frame + 1) % 10) === 0) {
+        const budget = high ? TRIANGLES_HIGH : TRIANGLES_LOW;
+        if (triangles > budget) detail = Math.max(0.3, detail * 0.88);
+        else if (triangles < budget * 0.8) detail = Math.min(1, detail * 1.04);
+        world.userData.cull?.(x, z, detail);
+      }
       if (world.userData.pads) world.userData.pads.offset.y = (clock * 2.2) % 1;
       glow.scale.value = smoke.scale.value = renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
 
       const rush = Math.min(1, Math.max(0, (speed / T.topSpeed - 0.75) / 0.35)) * 0.6 + (info.boosting ? 0.5 : 0);
+      renderer.info.reset();
       if (post) post.render(dt, Math.min(1, rush));
       else renderer.render(scene, camera);
+      triangles = renderer.info.render.triangles;
     },
   };
 }

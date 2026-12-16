@@ -2,7 +2,7 @@
 // and sliding is added on top, so it always stays controllable.
 // No graphics code in here, so the same rules can drive computer karts later.
 
-import { ROAD, WALL, LOOP_RADIUS, LOOP_SIDE, PAD } from './track.js';
+import { ROAD, WALL, LOOP_RADIUS, LOOP_SIDE, PAD, TUNNEL_HEIGHT } from './track.js';
 import { POWERS } from './powers.js';
 
 const GRAVITY = 32;
@@ -61,8 +61,12 @@ export function createKart(track) {
     item: null, // the power-up being carried
     active: { fizz: 0, moon: 0, bubble: 0, paws: 0, nap: 0 }, // seconds left of each
     onGrass: false,
+    onDirt: false,
+    branch: -1, // which side route the kart is on, -1 for the main road
     travel: 0, // distance along the track since the start
     trackAt: 0,
+    offAt: null, // where on the track the kart flew out over the barriers, while it is out there
+    flown: 0, // how far it has flown since
   };
 }
 
@@ -135,15 +139,17 @@ export function stepKart(kart, input, dt, track, T) {
   else if (kart.gliding) max *= T.airSpeed ?? 1;
   else {
     if (kart.onGrass) max *= T.grassSpeed;
+    // Dirt roads are half as slow as grass, and off-road tyres hardly notice them.
+    else if (kart.onDirt) max *= 0.55 + 0.45 * T.grassSpeed;
     // Hard normal turns cost a little speed. Drifting does not, so it is worth learning.
-    if (!kart.driftDir && !active.paws) max *= 1 - 0.12 * Math.abs(kart.steer);
+    if (!kart.driftDir && !active.paws) max *= 1 - 0.12 * (T.cornerLoss ?? 1) * Math.abs(kart.steer);
   }
 
   if (kart.gliding && !boosting) {
     // Most wings just keep your speed, and some add to it. Brake dives instead, see below.
     if ((T.airSpeed ?? 1) > 1 && kart.speed < max) kart.speed = Math.min(max, kart.speed + T.accel * 0.5 * dt);
   } else if (input.brake > 0.1 && !boosting) {
-    if (kart.speed > 0) kart.speed -= 42 * input.brake * dt;
+    if (kart.speed > 0) kart.speed -= 42 * (T.brake ?? 1) * input.brake * dt;
     else kart.speed = Math.max(-T.topSpeed * 0.3, kart.speed - 16 * input.brake * dt);
   } else if (boosting || input.go > 0.1) {
     const power = boosting ? T.accel * 3 : T.accel * input.go;
@@ -188,7 +194,7 @@ export function stepKart(kart, input, dt, track, T) {
 
   // --- Loops ---
   const was = kart.trackAt;
-  for (const loop of track.loops) {
+  for (const loop of kart.branch < 0 ? track.loops : []) {
     const now = track.nearest(kart.x, kart.z);
     if (was < loop && now.at >= loop && now.at - loop < 6) {
       // In we go, even if the kart was in the air.
@@ -209,9 +215,15 @@ export function stepKart(kart, input, dt, track, T) {
   }
 
   // --- Walls: push back in, bounce a little, turn along the wall ---
-  let near = track.nearest(kart.x, kart.z);
-  const limit = WALL - KART_RADIUS;
-  if (near.dist > limit) {
+  // Only on the ground: in the air nothing holds you in, and you can fly out over the barriers.
+  // Down in a mine there is rock all round, so its walls hold you in the air as well.
+  let near = track.locate(kart.x, kart.z, kart.branch);
+  kart.branch = near.on;
+  const limit = near.wall - KART_RADIUS;
+  const sunk = near.on >= 0 && near.ground < -5;
+  let pushed = false;
+  if (near.dist > limit && (kart.grounded || sunk)) {
+    pushed = true;
     const nx = (kart.x - near.x) / near.dist;
     const nz = (kart.z - near.z) / near.dist;
     kart.x = near.x + nx * limit;
@@ -236,7 +248,7 @@ export function stepKart(kart, input, dt, track, T) {
   }
 
   // The road narrows before a loop and guides the kart to the way in.
-  const funnel = track.funnelAt(near.at);
+  const funnel = near.on < 0 && track.funnelAt(near.at);
   if (funnel) {
     const side = (kart.x - near.x) * -near.tz + (kart.z - near.z) * near.tx;
     const push = clamp(side, funnel[0], funnel[1]) - side;
@@ -248,8 +260,16 @@ export function stepKart(kart, input, dt, track, T) {
     }
   }
 
+  // Out over the barriers: remember where you left the road, and how far you have flown.
+  let outside = near.dist > limit && !sunk && !pushed; // pushed back in by a wall is not out
+  if (outside && kart.offAt === null) {
+    kart.offAt = kart.trackAt;
+    kart.flown = 0;
+  }
+  if (kart.offAt !== null) kart.flown += Math.hypot(kart.x - from.x, kart.z - from.z);
+
   // --- Up and down: ramps, jumps and gliding ---
-  let ground = track.groundAt(near.at);
+  let ground = outside ? track.terrainAt(kart.x, kart.z) : near.ground;
   if (ground - kart.y > STEP_UP) {
     // Ran into the tall back of a ramp: bounce off it.
     events.bump = Math.max(events.bump, Math.abs(kart.speed));
@@ -257,8 +277,10 @@ export function stepKart(kart, input, dt, track, T) {
     kart.z = from.z;
     kart.speed *= -0.4;
     endDrift(kart);
-    near = track.nearest(kart.x, kart.z);
-    ground = track.groundAt(near.at);
+    near = track.locate(kart.x, kart.z, kart.branch);
+    kart.branch = near.on;
+    outside = near.dist > limit && !sunk && !pushed;
+    ground = outside ? track.terrainAt(kart.x, kart.z) : near.ground;
   }
 
   if (jump) {
@@ -283,7 +305,12 @@ export function stepKart(kart, input, dt, track, T) {
       kart.vy -= (active.moon ? MOON_GRAVITY : GRAVITY) * dt;
     }
     kart.y += kart.vy * dt;
-    if (ground < -5 && kart.y < -1) {
+    const down = kart.y <= ground || (ground < -5 && kart.y < -1);
+    if (kart.offAt !== null && down && !backOnTrack(kart, near, outside, track)) {
+      offCourse(kart, near, vx, vz, Math.min(ground, kart.y), track, T);
+      return events;
+    }
+    if (ground < -5 && kart.y < -1 && (near.on < 0 || outside)) {
       // Fell into a valley: tumble to the bottom, then try again from before the ramp, at full speed.
       const r = track.ramps.find((q) => near.at >= q.at && near.at <= q.at + q.length);
       kart.crash = {
@@ -299,16 +326,25 @@ export function stepKart(kart, input, dt, track, T) {
       Object.assign(kart, { y: ground, vy: 0, climb: 0, grounded: true, gliding: false });
     }
   }
+  // Inside a tunnel the roof stops a jump.
+  const roof = sunk && track.rockAt(near.x, near.z) - ground > TUNNEL_HEIGHT ? ground + TUNNEL_HEIGHT - 1.6 : Infinity;
+  if (kart.y > roof) {
+    kart.y = roof;
+    kart.vy = Math.min(kart.vy, 0);
+  }
+
   const pitchTarget = kart.grounded ? Math.atan2(kart.climb, Math.max(8, Math.abs(kart.speed)))
     : kart.gliding ? clamp(kart.vy * 0.035, -0.4, 0.4) : 0;
   kart.pitch += (pitchTarget - kart.pitch) * ease(10, dt);
 
-  kart.onGrass = near.dist > ROAD + 0.5 && kart.grounded && !active.bubble;
+  kart.onGrass = near.dist > near.road + 0.5 && kart.grounded && !active.bubble;
+  kart.onDirt = near.surface === 'dirt' && kart.grounded && !active.bubble;
 
   // Boost pads
   if (kart.grounded) {
     const side = (kart.x - near.x) * -near.tz + (kart.z - near.z) * near.tx;
-    const pad = track.pads.find((p) => near.at >= p.at && near.at <= p.at + PAD.length && Math.abs(side - p.side) < PAD.half);
+    const pads = near.on < 0 ? track.pads : track.branches[near.on].pads;
+    const pad = pads.find((p) => near.u >= p.at && near.u <= p.at + PAD.length && Math.abs(side - p.side) < (p.half ?? PAD.half));
     if (pad) {
       if (kart.boost < PAD.seconds * 0.5) events.pad = true;
       kart.boost = Math.max(kart.boost, PAD.seconds);
@@ -316,6 +352,7 @@ export function stepKart(kart, input, dt, track, T) {
   }
 
   // --- Progress: driving backwards counts down, so laps cannot be cheated ---
+  if (kart.offAt !== null) return events; // out over the barriers: counted when you land
   let moved = near.at - kart.trackAt;
   if (moved > track.length / 2) moved -= track.length;
   if (moved < -track.length / 2) moved += track.length;
@@ -405,12 +442,44 @@ function stepCrash(kart, dt, track, events) {
   const at = Math.max(5, crash.loop - (crash.back ?? RUN_UP));
   const road = track.pointAt(at);
   Object.assign(kart, {
-    x: road.x, y: 0, z: road.z, heading: Math.atan2(road.tx, road.tz),
+    x: road.x, y: track.groundAt(at), z: road.z, heading: Math.atan2(road.tx, road.tz),
     speed: crash.speed ?? RESTART_SPEED, slide: 0, steer: 0, lean: 0, pitch: 0, vy: 0, climb: 0,
-    grounded: true, onGrass: false, crash: null,
+    grounded: true, onGrass: false, onDirt: false, branch: -1, crash: null, offAt: null,
     travel: kart.travel + at - kart.trackAt, trackAt: at,
   });
   events.respawned = true;
+}
+
+// Landing after flying out over the barriers. Anywhere on the road counts, even a stretch far
+// ahead: a good glider can cut out a big piece of the lap. More than 60% of a lap "ahead" is
+// really road behind you (a glide can carry you back hundreds of metres), so it counts as backwards.
+function backOnTrack(kart, near, outside, track) {
+  if (outside) return false;
+  let moved = (near.at - kart.offAt + track.length) % track.length;
+  if (moved > track.length * 0.6) moved -= track.length;
+  kart.travel += moved;
+  kart.trackAt = near.at;
+  kart.offAt = null;
+  return true;
+}
+
+// Came down off the course: a wipeout, then back on the road where you left it (or further on,
+// if you got that far the honest way).
+function offCourse(kart, near, vx, vz, ground, track, T) {
+  let ahead = near.at - kart.offAt;
+  if (ahead > track.length / 2) ahead -= track.length;
+  if (ahead < -track.length / 2) ahead += track.length;
+  const at = ahead > 0 && ahead < kart.flown + 60 ? near.at : kart.offAt;
+  // Left from a ramp: come back before it, at full speed, for another go.
+  const ramp = track.ramps.find((q) => at > q.at - 15 && at < q.at + q.length + (q.clear || 0));
+  kart.crash = {
+    vx: vx * 0.3, vz: vz * 0.3, vy: 0, floor: ground, landed: 0,
+    ...(ramp ? { loop: ramp.at, back: 60, speed: T.topSpeed } : { loop: at, back: 0, speed: RESTART_SPEED }),
+  };
+  kart.y = ground;
+  kart.offAt = null;
+  Object.assign(kart, { gliding: false, boost: 0 });
+  endDrift(kart);
 }
 
 // Ends a drift and pays out the boost it earned.
