@@ -10,7 +10,7 @@ export const DEFAULTS = {
   driftSlide: 0.07, // how far the kart swings wide in a drift
   grip: 16, // how fast sideways sliding dies away: higher = tighter
   hop: 5,
-  airJumps: 3, // extra jumps you can do in the air
+  airJumps: 1, // extra jumps you can do in the air
   airJump: 9, // how strong each air jump is
   boostPower: 1.32, // top speed multiplier while boosting
   grassSpeed: 0.5, // top speed multiplier on grass
@@ -33,8 +33,9 @@ export const SLIDERS = {
   camDistance: ['Camera distance', 4, 16, 0.5],
 };
 
-// Bumped when the defaults change, so old saved sliders do not hide the new feel.
-const KEY = 'kart-tuning-v2';
+// Only sliders you moved are saved, so later changes to the defaults still reach you.
+// (v3: earlier versions saved every value, which froze the old defaults in place.)
+const KEY = 'kart-tuning-v3';
 
 export const tuning = { ...DEFAULTS, ...load() };
 
@@ -47,7 +48,8 @@ function load() {
 }
 
 export function saveTuning() {
-  localStorage.setItem(KEY, JSON.stringify(tuning));
+  const changed = Object.fromEntries(Object.entries(tuning).filter(([k, v]) => v !== DEFAULTS[k]));
+  localStorage.setItem(KEY, JSON.stringify(changed));
 }
 
 export function resetTuning() {
