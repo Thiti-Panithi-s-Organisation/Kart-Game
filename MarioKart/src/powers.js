@@ -43,21 +43,24 @@ export function createCubes(track) {
   });
 }
 
-// Returns the id of a power picked up in this step, or null.
+// Counts down the cubes that are gone. Once a physics step, however many racers there are.
+export function stepCubes(cubes, dt) {
+  for (const c of cubes) c.wait = Math.max(0, c.wait - dt);
+}
+
+// Returns the id of a power this kart picks up now, or null.
 // A new cube replaces the one you are holding.
-export function stepCubes(cubes, kart, dt) {
-  let got = null;
+export function pickUp(cubes, kart) {
   for (const c of cubes) {
-    c.wait = Math.max(0, c.wait - dt);
-    if (c.wait || got || kart.y > c.y + 2.4) continue;
+    if (c.wait || kart.y > c.y + 2.4) continue;
     if (Math.hypot(kart.x - c.x, kart.z - c.z) < 1.8) {
       c.wait = COMES_BACK;
       kart.item = c.id;
-      got = c.id;
       c.id = randomPower(); // a new surprise when it comes back
+      return kart.item;
     }
   }
-  return got;
+  return null;
 }
 
 // Draws a power's picture for the on-screen slot, or 'mystery' for the cube sides.

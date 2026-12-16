@@ -46,6 +46,7 @@ A canyon jump sizes its gap to where the road crosses the canyon.
 | --- | --- |
 | `src/tuning.js` | The numbers that decide how the kart feels |
 | `src/kart.js` | Driving rules: speed, steering, hop, drift, boost, walls |
+| `src/racers.js` | Everyone in a race: who they are (build, look, who drives them), grid places, laps |
 | `src/powers.js` | Power-ups: names, how long they last, where the cubes are |
 | `src/garage.js` | The parts, the eight stats, how they change the driving, and the garage screen |
 | `src/racer.js` | 3D models: vehicles with their wheels, engines and gliders, and the driver |

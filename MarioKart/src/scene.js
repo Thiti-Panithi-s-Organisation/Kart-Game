@@ -1,4 +1,5 @@
-// Everything you see: the world, the kart, effects and the chase camera.
+// Everything you see: the world, the karts, effects and the chase camera.
+// The camera, effects and blob shadow follow the player's kart; the other racers' karts are only posed.
 // What the track is made of is in world.js; particles and screen effects are in effects.js.
 
 import * as THREE from 'three';
@@ -63,6 +64,7 @@ export function createScene() {
   const ready = Promise.all([loadProps().then((p) => { props = p; }), loadKarts()]);
 
   let kart = null;
+  const others = new Map(); // the other racers' karts, by racer id
   let track = null;
   let world = null;
   let sky = null;
@@ -81,7 +83,6 @@ export function createScene() {
   let camPitch = 0; // follows the kart round a loop
   let close = 0; // 1 when the camera has moved in for a loop
   const look = new THREE.Vector3();
-  let wingSize = 0;
   let clock = 0;
   let wrecked = false;
   let fallCamera = null; // stands beside the loop during a wipeout
@@ -101,6 +102,40 @@ export function createScene() {
         gravity: o.gravity ?? 12, drag: o.drag ?? 1.5, alpha: o.alpha,
       });
     }
+  }
+
+  function makeKart(choice, look) {
+    const k = buildRacer(Object.fromEntries(Object.entries(choice).map(([kind, part]) => [kind, part.id])), look);
+    k.wingSize = 0;
+    scene.add(k.root);
+    return k;
+  }
+
+  // Puts a kart where its racer is, and moves its wheels, wings, flames and bubble.
+  // info: { boosting, gliding, active, wrecked }
+  function pose(k, { x, y, z, heading, lean, pitch, steer, speed }, info, T, dt) {
+    k.root.position.set(x, y, z);
+    k.root.rotation.set(-pitch, heading + lean, info.gliding ? steer * 0.3 : 0, 'YXZ');
+    k.root.visible = !info.wrecked;
+
+    // Wings spring open in the air and fold away on landing.
+    k.wingSize += ((info.gliding ? 1 : 0) - k.wingSize) * (1 - Math.exp(-12 * dt));
+    k.wings.visible = k.wingSize > 0.03;
+    k.wings.scale.setScalar(Math.max(0.03, k.wingSize));
+    animateRacer(k, clock);
+    k.body.rotation.z = steer * Math.min(1, speed / T.topSpeed) * 0.07;
+    k.body.rotation.x = info.boosting ? -0.06 : 0;
+    for (const w of k.wheels) {
+      w.spin.rotation.x += (speed * dt) / w.radius;
+      w.tyre.color.set(info.active.paws ? 0xff8a1c : 0x221d2e);
+      if (w.front) w.pivot.rotation.y = -steer * 0.45;
+    }
+    for (const f of k.flames) {
+      f.visible = info.boosting;
+      f.scale.set(1, 1, 0.7 + Math.random() * 0.7);
+    }
+    k.bubble.visible = info.active.bubble > 0;
+    k.bubble.rotation.y += dt;
   }
 
   return {
@@ -133,11 +168,19 @@ export function createScene() {
       skids.clear();
     },
 
-    // choice: the garage's { vehicle, engine, wheels, glider } parts
-    setRacer(choice) {
+    // The player's kart. choice: the garage's { vehicle, engine, wheels, glider } parts; look: the driver
+    setRacer(choice, look) {
       if (kart) throwAway(kart.root);
-      kart = buildRacer(Object.fromEntries(Object.entries(choice).map(([kind, part]) => [kind, part.id])));
-      scene.add(kart.root);
+      kart = makeKart(choice, look);
+    },
+
+    // Everyone else in the race: [{ id, build, look }]. Karts are only rebuilt for racers who are new.
+    setOthers(racers) {
+      const keep = new Set(racers.map((r) => r.id));
+      for (const [id, k] of others) {
+        if (!keep.has(id)) { throwAway(k.root); others.delete(id); }
+      }
+      for (const r of racers) if (!others.has(r.id)) others.set(r.id, makeKart(r.build, r.look));
     },
 
     // G key: trade the glow, speed effects and sharpest shadows for speed.
@@ -151,7 +194,8 @@ export function createScene() {
 
     // view: the kart state, already smoothed between physics steps
     // info.fx: what happened since the last frame (landed, bump, boosted, used, wiped)
-    render(view, info, T, dt) {
+    // othersNow: the other racers, [{ id, view, boosting, gliding, active, wrecked, T }]
+    render(view, info, T, dt, othersNow = []) {
       const { x, y, z, heading, lean, pitch, steer, speed } = view;
       clock += dt;
       wind.value = clock;
@@ -159,31 +203,14 @@ export function createScene() {
       const fwd = [Math.sin(heading + lean), Math.cos(heading + lean)];
       const rear = (side) => [x - fwd[0] * 0.85 - fwd[1] * side, z - fwd[1] * 0.85 + fwd[0] * side];
 
-      kart.root.position.set(x, y, z);
-      kart.root.rotation.set(-pitch, heading + lean, info.gliding ? steer * 0.3 : 0, 'YXZ');
       // A wipeout ends in a burst of confetti.
       if (info.wrecked && !wrecked) burst(x, y + 1, z, 90, { color: CONFETTI, speed: 14, size: 0.45, life: 1.2 });
       wrecked = info.wrecked;
-      kart.root.visible = !wrecked;
-
-      // Wings spring open in the air and fold away on landing.
-      wingSize += ((info.gliding ? 1 : 0) - wingSize) * (1 - Math.exp(-12 * dt));
-      kart.wings.visible = wingSize > 0.03;
-      kart.wings.scale.setScalar(Math.max(0.03, wingSize));
-      animateRacer(kart, clock);
-      kart.body.rotation.z = steer * Math.min(1, speed / T.topSpeed) * 0.07;
-      kart.body.rotation.x = info.boosting ? -0.06 : 0;
-      for (const w of kart.wheels) {
-        w.spin.rotation.x += (speed * dt) / w.radius;
-        w.tyre.color.set(info.active.paws ? 0xff8a1c : 0x221d2e);
-        if (w.front) w.pivot.rotation.y = -steer * 0.45;
+      pose(kart, view, info, T, dt);
+      for (const o of othersNow) {
+        const k = others.get(o.id);
+        if (k) pose(k, o.view, o, o.T, dt);
       }
-      for (const f of kart.flames) {
-        f.visible = info.boosting;
-        f.scale.set(1, 1, 0.7 + Math.random() * 0.7);
-      }
-      kart.bubble.visible = info.active.bubble > 0;
-      kart.bubble.rotation.y += dt;
       drawCubes(dt);
 
       // --- Effects ---
