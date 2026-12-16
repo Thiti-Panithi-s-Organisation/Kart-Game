@@ -7,7 +7,7 @@ const MAX_DRAWN = 10;
 const $ = (id) => document.getElementById(id);
 
 // onRace(map) is called with the winning map.
-// garage is the cart and wings screen, which comes first.
+// garage is the vehicle and parts screen, which comes first.
 export function createMenu(onRace) {
   let drawn = loadDrawn();
   let votes = {};
@@ -207,7 +207,7 @@ export function createMenu(onRace) {
   $('raceButton').onclick = race;
 
   return {
-    racer: garage.choice, // { cart, wings }
+    racer: garage.choice, // { vehicle, engine, wheels, glider }
     isOpen: () => !$('menu').hidden,
     open() {
       votes = {};

@@ -128,14 +128,14 @@ export function stepKart(kart, input, dt, track, T) {
   else {
     if (kart.onGrass) max *= T.grassSpeed;
     // Hard normal turns cost a little speed. Drifting does not, so it is worth learning.
-    if (!kart.driftDir && !active.paws) max *= 1 - 0.12 * Math.abs(kart.steer);
+    if (!kart.driftDir && !active.paws) max *= 1 - 0.12 * (T.cornerLoss ?? 1) * Math.abs(kart.steer);
   }
 
   if (kart.gliding && !boosting) {
     // Most wings just keep your speed, and some add to it. Brake dives instead, see below.
     if ((T.airSpeed ?? 1) > 1 && kart.speed < max) kart.speed = Math.min(max, kart.speed + T.accel * 0.5 * dt);
   } else if (input.brake > 0.1 && !boosting) {
-    if (kart.speed > 0) kart.speed -= 42 * input.brake * dt;
+    if (kart.speed > 0) kart.speed -= 42 * (T.brake ?? 1) * input.brake * dt;
     else kart.speed = Math.max(-T.topSpeed * 0.3, kart.speed - 16 * input.brake * dt);
   } else if (boosting || input.go > 0.1) {
     const power = boosting ? T.accel * 3 : T.accel * input.go;

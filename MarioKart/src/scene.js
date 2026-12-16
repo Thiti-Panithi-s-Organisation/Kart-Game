@@ -132,9 +132,10 @@ export function createScene() {
       skids.clear();
     },
 
-    setRacer({ cart, wings }) {
+    // choice: the garage's { vehicle, engine, wheels, glider } parts
+    setRacer(choice) {
       if (kart) throwAway(kart.root);
-      kart = buildRacer(cart.id, wings.id);
+      kart = buildRacer(Object.fromEntries(Object.entries(choice).map(([kind, part]) => [kind, part.id])));
       scene.add(kart.root);
     },
 
@@ -218,7 +219,7 @@ export function createScene() {
             x: p.x - fwd[0] * 0.6, y: p.y, z: p.z - fwd[1] * 0.6,
             vx: -fwd[0] * (8 + Math.random() * 4) + (Math.random() - 0.5) * 2, vy: (Math.random() - 0.3) * 2,
             vz: -fwd[1] * (8 + Math.random() * 4) + (Math.random() - 0.5) * 2,
-            life: 0.25, size: 0.55, end: 0.1, color: Math.random() < 0.5 ? '#ff3df0' : '#ffb21f', bright: 3,
+            life: 0.25, size: 0.55, end: 0.1, color: kart.flameColors[Math.random() < 0.5 ? 0 : 1], bright: 3,
           });
         }
       }
