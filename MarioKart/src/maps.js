@@ -112,7 +112,7 @@ export const BUILT_IN = [
     // climbs out the far side. Dirt down there: slower unless your racer is good off-road.
     splits: [
       {
-        name: 'bridge', from: [-640, 240], to: [-150, 840],
+        name: 'bridge', from: [-640, 240], to: [-150, 840], width: 5, padEvery: 55,
         via: [[-655, 335], [-615, 445], [-560, 555], [-520, 640], [-492, 712], [-455, 785], [-385, 832], [-285, 852]],
       },
       {

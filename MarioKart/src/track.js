@@ -412,8 +412,20 @@ export function createTrack({ points, ramps, loops, pads, strips, canyons, bridg
     const heights = [[0, 0], ...(spec.heights || []).map(([x, z, h]) => [path.nearest(x, z).at, h]), [path.length, 0]]
       .sort((p, q) => p[0] - q[0]);
     const span = ((B.at - A.at) + length) % length;
+    // A narrow road (spec.width is its half width) and boost pads swapping sides every so often.
+    const road = spec.width || ROAD;
+    const pads = [];
+    for (let u = 120; spec.padEvery && u < path.length - 120; u += spec.padEvery) {
+      pads.push({ at: u, half: 1.8, side: (pads.length % 2 ? 1 : -1) * (road - 2.3) }); // off the middle line: weave for them
+    }
     return {
       ...path, index, name: spec.name, surface: spec.surface || 'road', from: A.at, to: B.at,
+      road, wall: road + (WALL - ROAD) * (road / ROAD), pads,
+      // Full width where it meets the main road, narrowing over the first and last 60 m.
+      widthAt(u) {
+        const t = Math.min(1, Math.min(u, path.length - u) / 60);
+        return { road: ROAD + (this.road - ROAD) * t, wall: WALL + (this.wall - WALL) * t };
+      },
       groundAt: profile(heights),
       toMain: (u) => (A.at + span * (u / path.length)) % length,
     };
@@ -423,18 +435,19 @@ export function createTrack({ points, ramps, loops, pads, strips, canyons, bridg
   // where it leaves, and back to the main road near where it joins again.
   function locate(x, z, on = -1) {
     const m = nearest(x, z);
-    const onMain = { ...m, on: -1, ground: groundAt(m.at), surface: 'road', u: m.at };
+    const onMain = { ...m, on: -1, ground: groundAt(m.at), surface: 'road', u: m.at, road: ROAD, wall: WALL };
     if (on >= 0) {
       const b = branches[on];
       const n = b.nearest(x, z);
       const atEnd = n.at > b.length - 40;
-      if ((atEnd && m.dist < n.dist) || n.at >= b.length - 0.01) return onMain;
-      return { ...n, at: b.toMain(n.at), u: n.at, on, ground: b.groundAt(n.at), surface: b.surface };
+      // Near either end the two roads overlap: follow whichever is closer.
+      if (((atEnd || n.at < 100) && m.dist < n.dist) || n.at >= b.length - 0.01) return onMain;
+      return { ...n, at: b.toMain(n.at), u: n.at, on, ground: b.groundAt(n.at), surface: b.surface, ...b.widthAt(n.at) };
     }
     for (const b of branches) {
-      if (((m.at - b.from + length) % length) > 120) continue;
+      if (((m.at - b.from + 40 + length) % length) > 160) continue; // from just before the fork
       const n = b.nearest(x, z);
-      if (n.at < 100 && n.dist < m.dist) return { ...n, at: b.toMain(n.at), u: n.at, on: b.index, ground: b.groundAt(n.at), surface: b.surface };
+      if (n.at < 100 && n.dist < m.dist) return { ...n, at: b.toMain(n.at), u: n.at, on: b.index, ground: b.groundAt(n.at), surface: b.surface, ...b.widthAt(n.at) };
     }
     return onMain;
   }

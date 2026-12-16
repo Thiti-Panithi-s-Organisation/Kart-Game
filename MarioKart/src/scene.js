@@ -248,7 +248,7 @@ export function createScene() {
 
       // The kart's own soft shadow, so you can always tell where you will land.
       if (track && !info.looping && !info.crashing) {
-        const ground = track.groundAt(track.nearest(x, z).at);
+        const ground = track.locate(x, z, info.branch ?? -1).ground;
         const height = Math.max(0, y - ground);
         shadow.visible = true;
         shadow.position.set(x, ground + 0.1, z);
