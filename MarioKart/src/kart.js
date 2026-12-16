@@ -420,14 +420,15 @@ function stepCrash(kart, dt, track, events) {
   events.respawned = true;
 }
 
-// Landing after flying out over the barriers. Fine on the road, as long as it is the stretch you
-// would have reached anyway: gliding across to another part of the track is not a shortcut.
+// Landing after flying out over the barriers. Anywhere on the road counts, even a stretch far
+// ahead: a good glider can cut out a big piece of the lap. More than 60% of a lap "ahead" is
+// really road behind you (a glide can carry you back hundreds of metres), so it counts as backwards.
 function backOnTrack(kart, near, outside, track) {
   if (outside) return false;
-  let moved = near.at - kart.offAt;
-  if (moved > track.length / 2) moved -= track.length;
-  if (moved < -track.length / 2) moved += track.length;
-  if (moved < -40 || moved > kart.flown + 60) return false;
+  let moved = (near.at - kart.offAt + track.length) % track.length;
+  if (moved > track.length * 0.6) moved -= track.length;
+  kart.travel += moved;
+  kart.trackAt = near.at;
   kart.offAt = null;
   return true;
 }
