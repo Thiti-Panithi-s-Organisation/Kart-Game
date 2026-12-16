@@ -49,16 +49,25 @@
   .row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; }
   .row button { font-size: 17px; padding: 12px 18px; }
   #menu h2 { margin: 0 0 8px; font-size: 20px; }
-  #showroom { display: block; margin: 0 auto; width: 420px; max-width: 100%; height: auto; }
-  .parts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 0 auto 16px; max-width: 1100px; }
-  .part { width: 176px; padding: 10px; background: #fff6e6; color: #2d2a3a; border: 4px solid transparent; border-radius: 14px; text-align: left; display: flex; flex-direction: column; gap: 4px; }
+  #showroom { display: block; width: 420px; max-width: 100%; height: auto; }
+  .parts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 0 auto 16px; max-width: 1240px; }
+  .part { width: 188px; padding: 10px; background: #fff6e6; color: #2d2a3a; border: 4px solid transparent; border-radius: 14px; text-align: left; display: flex; flex-direction: column; gap: 4px; }
   .part:hover { background: #fff; }
   .part[aria-pressed=true] { border-color: #b98f7c; }
   .parts.active .part[aria-pressed=true] { border-color: #d9531e; }
   .part .name { font-size: 16px; }
-  .part .pro, .part .con { font-size: 13px; }
-  .part .pro { color: #1f6b3f; }
-  .part .con { color: #a3293f; }
+  .part .about { font-size: 12px; color: #6b6478; }
+  .stat { white-space: nowrap; display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; }
+  .racer { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 24px; margin-bottom: 10px; }
+  #racerStats { width: 300px; display: flex; flex-direction: column; gap: 7px; padding: 14px 16px; border-radius: 14px; background: #fff6e6; }
+  #racerStats .stat { font-size: 14px; }
+  #racerStats .track { flex-basis: 170px; height: 12px; }
+  .stat .track { position: relative; }
+  .stat .delta { position: absolute; top: 0; height: 100%; }
+  .stat .delta.gain { background: repeating-linear-gradient(45deg, #2fb35a 0 5px, #6fd88f 5px 10px); }
+  .stat .delta.loss { background: repeating-linear-gradient(45deg, #e2384f 0 5px, #f17a8a 5px 10px); }
+  .stat .track { flex: 0 0 74px; height: 9px; border-radius: 5px; background: #e6dccb; overflow: hidden; }
+  .stat .fill { display: block; height: 100%; border-radius: 5px; transition: width .25s; }
   #raceButton, #addMap, #garageDone { background: #b8400f; }
   button:disabled { opacity: .4; cursor: default; }
   #paper { display: block; margin: 0 auto 16px; width: min(800px, 96vh, 100%); border-radius: 18px; background: #7cc99a; cursor: crosshair; touch-action: none; }
@@ -92,11 +101,18 @@
 <div id="menu" hidden>
   <div id="garageView" hidden>
     <h1>Build your racer</h1>
-    <canvas id="showroom" width="420" height="260"></canvas>
-    <h2>Cart</h2>
-    <div class="parts" id="carts"></div>
-    <h2>Wings</h2>
-    <div class="parts" id="wings"></div>
+    <div class="racer">
+      <canvas id="showroom" width="420" height="260"></canvas>
+      <div id="racerStats"></div>
+    </div>
+    <h2>Vehicle</h2>
+    <div class="parts" id="parts-vehicle"></div>
+    <h2>Engine</h2>
+    <div class="parts" id="parts-engine"></div>
+    <h2>Wheels</h2>
+    <div class="parts" id="parts-wheels"></div>
+    <h2>Glider</h2>
+    <div class="parts" id="parts-glider"></div>
     <div class="row"><button id="garageDone">Next: pick a map</button></div>
   </div>
   <div id="voteView" hidden>
