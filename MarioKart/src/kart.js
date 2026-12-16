@@ -47,7 +47,8 @@ export function createKart(track) {
     grounded: true,
     climb: 0, // how fast the ground is lifting the kart
     gliding: false,
-    loop: null, // { at, angle, side, drop } while going round a loop
+    loop: null, // { at, angle, side } while going round a loop
+    loopNext: null, // the loop a kart is flying into, until it meets the road
     crash: null, // { vx, vy, vz, loop, landed } while falling off a loop
     pitch: 0, // nose up or down, only for looks
     steer: 0,
@@ -193,18 +194,29 @@ export function stepKart(kart, input, dt, track, T) {
   kart.z += vz * dt;
 
   // --- Loops ---
+  // A kart in the air at the way in keeps flying, and joins the loop where its path meets the
+  // curve of the road, so a jump is never pulled down out of the sky.
   const was = kart.trackAt;
   for (const loop of kart.branch < 0 ? track.loops : []) {
     const now = track.nearest(kart.x, kart.z);
-    if (was < loop && now.at >= loop && now.at - loop < 6) {
-      // In we go, even if the kart was in the air.
-      const side = (kart.x - now.x) * -now.tz + (kart.z - now.z) * now.tx + LOOP_SIDE;
+    const into = now.at - loop;
+    if (into >= 0 && into < LOOP_RADIUS && (was < loop || kart.loopNext === loop)) {
+      const angle = Math.asin(into / LOOP_RADIUS);
+      const surface = LOOP_RADIUS * (1 - Math.cos(angle));
+      if (kart.y > surface + 0.05) {
+        kart.loopNext = loop; // still above the road: wait for it to curve up to meet us
+        continue;
+      }
+      kart.loopNext = null;
+      const t = angle / (Math.PI * 2);
+      const side = (kart.x - now.x) * -now.tz + (kart.z - now.z) * now.tx + LOOP_SIDE * (1 - 2 * t * t * (3 - 2 * t));
       cashInDrift(kart, events);
-      kart.loop = { at: loop, angle: (now.at - loop) / LOOP_RADIUS, side: clamp(side, -2.4, 2.4), drop: kart.y };
+      kart.loop = { at: loop, angle, side: clamp(side, -2.4, 2.4) };
       Object.assign(kart, { vy: 0, climb: 0, grounded: true, gliding: false, onGrass: false, slide: 0 });
       stepLoop(kart, input, dt, track, T);
       return events;
     }
+    if (kart.loopNext === loop) kart.loopNext = null; // flew right over it
     if (was >= loop && was - loop < 6 && now.at < loop && loop - now.at < 6) {
       // Loops are one way only.
       events.bump = Math.abs(kart.speed);
@@ -403,7 +415,7 @@ function stepLoop(kart, input, dt, track, T) {
     const p = track.loopPoint(loop.at, loop.angle, loop.side);
     kart.x = p.x;
     kart.z = p.z;
-    kart.y = p.y + loop.drop * Math.max(0, 1 - loop.angle); // settle if we came in flying
+    kart.y = p.y;
     kart.pitch = loop.angle;
     return;
   }
