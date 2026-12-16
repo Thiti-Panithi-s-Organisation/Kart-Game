@@ -70,8 +70,6 @@ const KEYS = {
   // button), and the key under it, / (or - on some keyboards), uses a power-up.
   right: { left: ['ArrowLeft'], right: ['ArrowRight'], go: ['ArrowUp'], brake: ['ArrowDown'], hop: ['ShiftRight'], drift: ['ShiftRight'], use: ['Slash', 'Minus'] },
 };
-export const JOIN_KEY = 'ShiftRight';
-export const JOIN_BUTTON = 8; // Select, Back, Share or − on a standard controller
 
 let seats = [{ keys: 'all', pad: 'rest' }];
 let activeIndex = -1;
@@ -85,15 +83,18 @@ export function setSeats(list) {
 const connected = () => [...navigator.getGamepads()].filter((p) => p && p.connected);
 const takenPads = () => new Set(seats.filter((s) => typeof s.pad === 'number').map((s) => s.pad));
 
-// The controller for a seat. For player 1 ('rest'): the last one somebody pressed a button on,
-// among those nobody else has.
+// The controller for a seat. For player 1 alone ('rest'): the last one somebody pressed a button
+// on, among those nobody else has. slot -1 is anybody: the menus listen to every control.
+const ANYBODY = { keys: 'all', pad: 'any' };
+const seatOf = (slot) => (slot < 0 ? ANYBODY : seats[slot]);
+
 export function getPad(slot = 0) {
-  const seat = seats[slot];
+  const seat = seatOf(slot);
   if (!seat) return null;
   const pads = connected();
   if (typeof seat.pad === 'number') return pads.find((p) => p.index === seat.pad) || null;
-  if (seat.pad !== 'rest') return null;
-  const taken = takenPads();
+  if (seat.pad !== 'rest' && seat.pad !== 'any') return null;
+  const taken = seat.pad === 'rest' ? takenPads() : new Set();
   const free = pads.filter((p) => !taken.has(p.index));
   const pressed = free.find((p) => p.buttons.some((b) => b.pressed));
   if (pressed) activeIndex = pressed.index;
@@ -108,9 +109,9 @@ function read(pad, b) {
 const strongest = (pad, list) => Math.max(0, ...list.map((b) => read(pad, b)));
 
 // The controls of the player in seat `slot`: { steer, go, brake, hop, drift, use, restart }.
-// R and Enter restart for everybody, so they count for player 1 only.
+// R and Enter restart for everybody, so they count for player 1 only (or anybody, slot -1).
 export function readInput(slot = 0) {
-  const seat = seats[slot] || {};
+  const seat = seatOf(slot) || {};
   const k = KEYS[seat.keys];
   const down = (name) => !!k && k[name].some((c) => keys.has(c));
   const out = {
@@ -120,12 +121,12 @@ export function readInput(slot = 0) {
     hop: down('hop'),
     drift: down('drift'),
     use: down('use'),
-    restart: slot === 0 && (keyPressed('KeyR') || keyPressed('Enter')),
+    restart: slot <= 0 && (keyPressed('KeyR') || keyPressed('Enter')),
   };
 
   const pad = getPad(slot);
   if (!pad) return out;
-  if (learning && slot === 0) { updateLearning(pad); return { ...out, steer: 0, go: 0, brake: 0, hop: false, drift: false, use: false }; }
+  if (learning && slot <= 0) { updateLearning(pad); return { ...out, steer: 0, go: 0, brake: 0, hop: false, drift: false, use: false }; }
 
   const map = mapFor(pad);
   let stick = read(pad, map.steer[0]);
@@ -156,36 +157,28 @@ export function rumble(strength, ms, slot = 0) {
   })?.catch?.(() => {});
 }
 
-// --- Joining and leaving ---
-// Somebody pressed Select on a controller, or Right Shift: { pad } or { keys: 'right' }, or null.
-// Call it every frame while players may join; it reports each press once.
-const selectWasDown = new Map();
-export function joinPressed() {
-  let found = null;
-  for (const pad of connected()) {
-    const down = !!pad.buttons[JOIN_BUTTON]?.pressed;
-    if (down && !selectWasDown.get(pad.index)) found ??= { pad: pad.index };
-    selectWasDown.set(pad.index, down);
-  }
-  if (keyPressed(JOIN_KEY)) found ??= { keys: 'right' };
-  return found;
+// --- Taking a seat ---
+// On the players screen each player presses to take their controls: Go on a controller, Space for
+// the left of the keyboard (WASD) or Right Shift for the right (the arrows).
+export const CLAIM_KEYS = { Space: 'left', ShiftRight: 'right' };
+const goWasDown = new Map(); // by controller index
+
+// Forget presses made before the players screen opened, so they do not take a seat.
+export function startClaiming() {
+  for (const code of Object.keys(CLAIM_KEYS)) justPressed.delete(code);
+  for (const pad of connected()) goWasDown.set(pad.index, !!pad.buttons[0]?.pressed);
 }
 
-// Waits for any button on a controller (other than ones already held when it started), or Right
-// Shift. For the "Add player" button. Returns a function to call every frame: the same answers as
-// joinPressed, or null while still waiting.
-export function listenForDevice() {
-  const held = new Map(connected().map((p) => [p.index, p.buttons.map((b) => b.pressed)]));
-  justPressed.delete(JOIN_KEY);
-  return () => {
-    for (const pad of connected()) {
-      const before = held.get(pad.index) || [];
-      const fresh = pad.buttons.findIndex((b, i) => b.pressed && !before[i]);
-      held.set(pad.index, pad.buttons.map((b) => b.pressed));
-      if (fresh >= 0) return { pad: pad.index };
-    }
-    return keyPressed(JOIN_KEY) ? { keys: 'right' } : null;
-  };
+// One new press: { pad } or { keys }, or null. Call every frame while seats are being taken.
+export function claimPressed() {
+  let found = null;
+  for (const pad of connected()) {
+    const down = !!pad.buttons[0]?.pressed;
+    if (down && !goWasDown.get(pad.index)) found ??= { pad: pad.index };
+    goWasDown.set(pad.index, down);
+  }
+  for (const [code, keys] of Object.entries(CLAIM_KEYS)) if (keyPressed(code)) found ??= { keys };
+  return found;
 }
 
 // A short name for a seat's controls, for the screen.
@@ -196,7 +189,7 @@ export function describeSeat(seat) {
     return pad ? `Controller ${i + 1}` : `Controller ${i + 1} (unplugged)`;
   };
   const keysName = { all: 'Keyboard', left: 'Keyboard WASD', right: 'Keyboard arrows' }[seat.keys];
-  const padName = typeof seat.pad === 'number' ? named(seat.pad) : seat.pad === 'rest' ? 'any free controller' : '';
+  const padName = typeof seat.pad === 'number' ? named(seat.pad) : seat.pad === 'rest' ? 'any controller' : '';
   return [keysName, padName].filter(Boolean).join(' + ');
 }
 

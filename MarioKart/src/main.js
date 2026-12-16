@@ -12,7 +12,7 @@ import { POWERS, createCubes, stepCubes, pickUp, drawIcon } from './powers.js';
 import { createRacer, lineUp, IDLE } from './racers.js';
 import { createMinimap } from './minimap.js';
 import { createDummies } from './dummies.js';
-import { colorHex } from './character.js';
+import { PLAYER_COLORS } from './players.js';
 
 const STEP = 1 / 120; // physics always runs at this rate, whatever the screen does
 const COUNTDOWN = 3;
@@ -89,6 +89,9 @@ function makeHuds() {
     Object.assign(el.style, { left: `${left * 100}%`, top: `${top * 100}%`, width: `${width * 100}%`, height: `${height * 100}%` });
     el.classList.toggle('east', left >= 0.5); // the right-hand column: numbers on the right
     const part = (name) => el.querySelector(`.${name}`);
+    const who = part('who');
+    who.textContent = locals.length > 1 ? `P${i + 1} ${r.name}` : '';
+    who.style.color = PLAYER_COLORS[i];
     return Object.fromEntries(['lap', 'time', 'best', 'place', 'speed', 'slot', 'itemName', 'itemDoes', 'active', 'big', 'small']
       .map((name) => [name, part(name)]).concat([['el', el]]));
   });
@@ -168,15 +171,14 @@ function places() {
   return new Map(order.map((r, i) => [r, i + 1]));
 }
 const ordinal = (n) => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) || n % 10 > 3 ? 0 : n % 10]}`;
-const colorOf = (r) => `#${(colorHex(r.look?.skin) ?? 0xb79ced).toString(16).padStart(6, '0')}`;
 
 function drawHud() {
   const place = places();
-  const split = locals.length > 1;
   const everyoneDone = locals.every((r) => r.finished);
-  // Every racer on the map. With split screen each player's arrow is in their driver's colour.
+  // Every racer on the map, as their driver's face, ringed in their player colour.
   minimap.draw([...dummies.markers(track), ...racers.map((r) => ({
-    x: r.kart.x, z: r.kart.z, heading: r.kart.heading, you: r.control === 'local', color: split || r !== player ? colorOf(r) : undefined,
+    x: r.kart.x, z: r.kart.z, heading: r.kart.heading, look: r.look,
+    you: r.control === 'local', color: r.control === 'local' ? PLAYER_COLORS[r.seat] : undefined,
   }))]);
   locals.forEach((r, i) => drawScreenHud(huds[i], r, place.get(r), everyoneDone));
 
@@ -214,7 +216,7 @@ function drawScreenHud(h, r, place, everyoneDone) {
   else if (canyonAhead(kart)) big = 'Faster!';
   h.big.textContent = big;
   h.small.textContent = finished
-    ? (everyoneDone ? `${time(finished)}. Press Start or R to race again, or M for the garage and maps` : `${time(finished)}. Waiting for the others…`)
+    ? (everyoneDone ? `${time(finished)}. Press Start or R to race again, or M to change players, drivers and maps` : `${time(finished)}. Waiting for the others…`)
     : kart.crash ? (kart.crash.floor ? 'Into the canyon! Hit the ramp faster, or glide further.' : 'Too slow for the loop!') : '';
 }
 
@@ -277,19 +279,18 @@ function frame(now) {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
 
-  const inputs = locals.length ? locals.map((r) => readInput(r.seat)) : [readInput(0)];
-  const input = inputs[0]; // player 1 runs the menus
   if (keyPressed('KeyT')) toggle('tune');
   if (keyPressed('KeyC')) toggle('controller');
   if (keyPressed('KeyG')) toggleGraphics();
   drawPadTest();
   const mapsPressed = keyPressed('KeyM');
   if (menu.isOpen()) {
-    menu.update(input, dt);
+    menu.update(readInput(-1), dt); // anybody can press on the menus; the player panels read their own
     owed = 0;
     return;
   }
   if (mapsPressed) { openMenu(); return; }
+  const inputs = locals.map((r) => readInput(r.seat));
   if (inputs.some((i) => i.restart)) restart();
 
   owed += dt;
@@ -337,7 +338,7 @@ if (location.hash === '#debug') {
     get track() { return track; }, restart, scene,
     snap() { for (const r of locals) { r.before = { ...r.kart }; r.snapCamera = true; } },
     addRacer(o = {}) {
-      const r = createRacer({ id: `test-${racers.length}`, name: `Racer ${racers.length + 1}`, control: 'ai', build: menu.racer, look: menu.look, ...o });
+      const r = createRacer({ id: `test-${racers.length}`, name: `Racer ${racers.length + 1}`, control: 'ai', build: player.build, look: player.look, ...o });
       racers.push(r);
       lineUp(r, track, racers.length - 1);
       r.fx = {};

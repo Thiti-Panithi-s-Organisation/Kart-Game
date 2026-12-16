@@ -1,0 +1,293 @@
+// The screens before the map vote, in order:
+//   1. Players: how many are playing, and everyone takes a controller or half the keyboard.
+//   2. Drivers: one panel per player, each driven by that player's own controls.
+//   3. Vehicles: the same, for the vehicle, its paint and the parts, with the stats.
+//
+// On a panel the stick (or left and right) changes the row's choice, Go moves down a row and
+// after the last row says Ready, and Brake goes back up (or takes Ready back). When everyone is
+// ready the next screen opens. Player 1's Brake on the top row goes back a screen.
+
+import { createShowroom } from './racer.js';
+import { PARTS, STATS, totals, statBar, ids } from './garage.js';
+import { LOOK_OPTIONS, NAME_LENGTH, cleanName, randomName, randomLook } from './character.js';
+import { readInput, startClaiming, claimPressed, describeSeat } from './input.js';
+import { MAX_PLAYERS, PLAYER_COLORS } from './players.js';
+
+const $ = (id) => document.getElementById(id);
+
+const DRIVER_ROWS = [
+  { key: 'name', title: 'Name' },
+  { key: 'body', title: 'Body' },
+  { key: 'skin', title: 'Skin' },
+  { key: 'eyes', title: 'Eyes' },
+  { key: 'hat', title: 'Hat' },
+  { key: 'hatColor', title: 'Hat colour' },
+];
+const VEHICLE_ROWS = [
+  { kind: 'vehicle', title: 'Vehicle' },
+  { key: 'paint', title: 'Paint' },
+  { key: 'trim', title: 'Trim' },
+  { kind: 'engine', title: 'Engine' },
+  { kind: 'wheels', title: 'Wheels' },
+  { kind: 'glider', title: 'Glider' },
+];
+
+const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
+
+// players: from players.js. onDone() when every vehicle is ready.
+export function createSelect(players, onDone) {
+  let stage = 'players'; // 'players', 'driver' or 'vehicle'
+  let claiming = false; // seats are being taken on the players screen
+  let count = players.count;
+  let was = { go: true, steer: true, brake: true };
+  let panels = [];
+  let seatedAt = 0; // when the last seat was taken: a moment to see it before moving on
+  const showrooms = []; // one 3D preview per player, made when first needed and kept
+
+  // --- 1. Players ---
+
+  function showPlayers() {
+    stage = 'players';
+    for (const v of ['playersView', 'selectView']) $(v).hidden = v !== 'playersView';
+    $('counts').replaceChildren(...Array.from({ length: MAX_PLAYERS }, (_, i) => {
+      const b = Object.assign(document.createElement('button'), { className: 'count', textContent: i + 1 });
+      b.setAttribute('aria-pressed', i + 1 === count);
+      b.onclick = () => { b.blur(); count = i + 1; claiming = false; showPlayers(); };
+      return b;
+    }));
+    const seated = players.count === count && players.seated;
+    $('seats').replaceChildren(...(count > 1 ? Array.from({ length: count }, (_, i) => {
+      const seat = players.count === count ? players.list[i].seat : null;
+      const card = document.createElement('div');
+      card.className = `seat${seat ? ' taken' : ''}`;
+      card.style.setProperty('--player', PLAYER_COLORS[i]);
+      const who = Object.assign(document.createElement('div'), { className: 'who', textContent: `P${i + 1}` });
+      const how = Object.assign(document.createElement('div'), { className: 'how', textContent: seat ? describeSeat(seat) : 'Waiting…' });
+      card.append(who, how);
+      return card;
+    }) : []));
+    $('playersHint').textContent = count === 1
+      ? 'Keyboard or any controller. Press Go to choose your driver.'
+      : claiming
+        ? 'Each player in turn: press Go (A) on your controller, Space for the WASD keys or Right Shift for the arrow keys. Brake goes back.'
+        : seated ? 'Everyone has their controls. Press Go to choose drivers.' : `Press Go, then each player takes their controls.`;
+    $('playersNext').textContent = claiming ? 'Back' : seated || count === 1 ? 'Next: drivers' : 'Take controls';
+    $('playersRedo').hidden = !(seated && count > 1 && !claiming);
+  }
+
+  function confirmCount() {
+    players.setCount(count);
+    if (count === 1 || players.seated) { showPanels('driver'); return; }
+    claiming = true;
+    startClaiming();
+    showPlayers();
+  }
+
+  $('playersNext').onclick = () => {
+    $('playersNext').blur();
+    if (claiming) { claiming = false; players.unseat(); showPlayers(); } else confirmCount();
+  };
+  $('playersRedo').onclick = () => {
+    $('playersRedo').blur();
+    players.unseat();
+    claiming = true;
+    startClaiming();
+    showPlayers();
+  };
+
+  function updatePlayers(input, dt) {
+    const now = { go: input.go > 0.5, steer: Math.abs(input.steer) > 0.5, brake: input.brake > 0.5 };
+    if (claiming) {
+      const device = claimPressed();
+      if (device && players.claim(device) >= 0) {
+        showPlayers();
+        if (players.seated) seatedAt = 0.6;
+      }
+      if (seatedAt > 0 && (seatedAt -= dt) <= 0) { claiming = false; showPanels('driver'); }
+      else if (now.brake && !was.brake && !players.seated) { claiming = false; players.unseat(); showPlayers(); }
+    } else {
+      if (now.steer && !was.steer) { count = Math.max(1, Math.min(MAX_PLAYERS, count + Math.sign(input.steer))); showPlayers(); }
+      if (now.go && !was.go) confirmCount();
+    }
+    was = now;
+  }
+
+  // --- 2 and 3. Drivers and vehicles: a panel each ---
+
+  function showPanels(which) {
+    stage = which;
+    for (const v of ['playersView', 'selectView']) $(v).hidden = v !== 'selectView';
+    $('selectTitle').textContent = which === 'driver' ? 'Choose your driver' : 'Choose your ride';
+    $('selectView').dataset.players = players.count;
+    const rows = which === 'driver' ? DRIVER_ROWS : VEHICLE_ROWS;
+    panels = players.list.map((p, i) => makePanel(p, i, rows));
+    $('panels').replaceChildren(...panels.map((pn) => pn.el));
+    panels.forEach(refresh);
+    // Controls held from the screen before do not count.
+    was = { go: true, steer: true, brake: true };
+    for (const pn of panels) pn.was = { go: true, steer: true, brake: true };
+  }
+
+  function optionsFor(row) {
+    if (row.kind) return PARTS[row.kind];
+    if (row.key === 'name') return null;
+    return LOOK_OPTIONS[row.key];
+  }
+
+  function chosen(p, row) {
+    if (row.kind) return p.build[row.kind];
+    return optionsFor(row).find((o) => o.id === p.look[row.key]);
+  }
+
+  function change(pn, row, direction) {
+    const p = pn.player;
+    if (row.key === 'name') {
+      let name = randomName();
+      while (name === p.look.name) name = randomName();
+      p.look = { ...p.look, name };
+    } else {
+      const options = optionsFor(row);
+      const at = options.indexOf(chosen(p, row));
+      const next = options[(at + direction + options.length) % options.length];
+      if (row.kind) p.build = { ...p.build, [row.kind]: next };
+      else p.look = { ...p.look, [row.key]: next.id };
+    }
+    players.save();
+    refresh(pn);
+  }
+
+  function makePanel(player, slot, rows) {
+    const el = document.createElement('div');
+    el.className = 'panel-player';
+    el.style.setProperty('--player', PLAYER_COLORS[slot]);
+    const head = Object.assign(document.createElement('div'), { className: 'head' });
+    const tag = Object.assign(document.createElement('span'), { className: 'tag', textContent: `P${slot + 1}` });
+    const how = Object.assign(document.createElement('span'), { className: 'how', textContent: describeSeat(player.seat || {}) });
+    head.append(tag, how);
+    if (!showrooms[slot]) {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 360, height: 220, className: 'showroom' });
+      showrooms[slot] = { canvas, shown: '', ...createShowroom(canvas) };
+    }
+    const view = showrooms[slot];
+    const list = Object.assign(document.createElement('div'), { className: 'rows' });
+    const stats = Object.assign(document.createElement('div'), { className: 'stats' });
+    const ready = Object.assign(document.createElement('button'), { className: 'ready', textContent: 'Ready' });
+    const pn = { el, player, slot, rows, row: 0, ready: false, view, list, stats, readyButton: ready, lines: [] };
+    pn.lines = rows.map((row, r) => {
+      const line = Object.assign(document.createElement('div'), { className: 'srow' });
+      const label = Object.assign(document.createElement('span'), { className: 'label', textContent: row.title });
+      const left = Object.assign(document.createElement('button'), { className: 'arrow', textContent: '◀' });
+      const right = Object.assign(document.createElement('button'), { className: 'arrow', textContent: '▶' });
+      let value;
+      if (row.key === 'name') {
+        // Typed with the mouse and keyboard; Left or Right picks a random name.
+        value = Object.assign(document.createElement('input'), { type: 'text', className: 'value', maxLength: NAME_LENGTH * 4, spellcheck: false });
+        value.setAttribute('aria-label', `Player ${slot + 1} name`);
+        value.oninput = () => { const name = cleanName(value.value); if (name) { player.look = { ...player.look, name }; players.save(); } };
+        value.onchange = () => refresh(pn);
+      } else value = Object.assign(document.createElement('span'), { className: 'value' });
+      const about = Object.assign(document.createElement('div'), { className: 'about' });
+      line.onclick = () => { if (!pn.ready) { pn.row = r; refresh(pn); } };
+      left.onclick = (e) => { e.stopPropagation(); left.blur(); if (!pn.ready) { pn.row = r; change(pn, row, -1); } };
+      right.onclick = (e) => { e.stopPropagation(); right.blur(); if (!pn.ready) { pn.row = r; change(pn, row, 1); } };
+      line.append(label, left, value, right, about);
+      list.append(line);
+      return { line, value, about };
+    });
+    ready.onclick = () => { ready.blur(); setReady(pn, !pn.ready); };
+    const extras = [];
+    if (stage === 'driver') {
+      const dice = Object.assign(document.createElement('button'), { className: 'dice', textContent: 'Surprise me' });
+      dice.onclick = () => { dice.blur(); if (pn.ready) return; player.look = randomLook(player.look.name); players.save(); refresh(pn); };
+      extras.push(dice);
+    }
+    const buttons = Object.assign(document.createElement('div'), { className: 'buttons' });
+    buttons.append(...extras, ready);
+    el.append(head, view.canvas, list, stats, buttons);
+    return pn;
+  }
+
+  function refresh(pn) {
+    const { player: p } = pn;
+    const key = JSON.stringify([ids(p.build), p.look]);
+    if (pn.view.shown !== key) { pn.view.show(ids(p.build), p.look); pn.view.shown = key; }
+    pn.view.focus(stage === 'driver' ? 'driver' : 'racer');
+    pn.rows.forEach((row, r) => {
+      const { line, value, about } = pn.lines[r];
+      line.classList.toggle('on', r === pn.row && !pn.ready);
+      if (row.key === 'name') {
+        if (document.activeElement !== value) value.value = p.look.name;
+        return;
+      }
+      const option = chosen(p, row);
+      value.replaceChildren();
+      if ('hex' in option) {
+        const swatch = Object.assign(document.createElement('span'), { className: 'swatch' });
+        if (option.hex === null) swatch.classList.add('stock');
+        else swatch.style.background = hex(option.hex);
+        value.append(swatch);
+      }
+      value.append(option.name);
+      about.textContent = option.about || '';
+    });
+    if (stage === 'vehicle') {
+      const sum = totals(p.build);
+      pn.stats.replaceChildren(...STATS.map((s) => statBar(s.name, sum[s.id])));
+    } else pn.stats.replaceChildren();
+    pn.el.classList.toggle('isReady', pn.ready);
+    pn.readyButton.textContent = pn.ready ? 'Ready!' : 'Ready';
+  }
+
+  function setReady(pn, on) {
+    pn.ready = on;
+    refresh(pn);
+    if (panels.every((x) => x.ready)) {
+      players.save();
+      if (stage === 'driver') showPanels('vehicle');
+      else onDone();
+    }
+  }
+
+  function back() {
+    if (stage === 'vehicle') showPanels('driver');
+    else { claiming = false; showPlayers(); }
+  }
+
+  function updatePanels(dt) {
+    for (const pn of panels) {
+      pn.view.draw(dt);
+      const input = readInput(pn.slot);
+      const now = { go: input.go > 0.5, steer: Math.abs(input.steer) > 0.5, brake: input.brake > 0.5 };
+      const typing = document.activeElement?.matches?.('input[type=text]');
+      const before = pn.was;
+      const pressed = (k) => now[k] && !before[k] && !typing;
+      pn.was = now;
+      if (pn.ready) {
+        if (pressed('brake')) setReady(pn, false);
+        continue;
+      }
+      if (pressed('steer')) change(pn, pn.rows[pn.row], Math.sign(input.steer));
+      if (pressed('go')) {
+        if (pn.row < pn.rows.length - 1) { pn.row++; refresh(pn); } else setReady(pn, true);
+      } else if (pressed('brake')) {
+        if (pn.row > 0) { pn.row--; refresh(pn); } else if (pn.slot === 0) { back(); return; }
+      }
+      if (!panels.includes(pn)) return; // the screen changed
+    }
+  }
+
+  return {
+    // Back to the first screen, or straight to the vehicles (from the map vote's Back button).
+    open(at = 'players') {
+      count = players.count;
+      claiming = false;
+      was = { go: true, steer: true, brake: true };
+      if (at === 'vehicle') showPanels('vehicle');
+      else showPlayers();
+    },
+    update(input, dt) {
+      if (stage === 'players') updatePlayers(input, dt);
+      else updatePanels(dt);
+    },
+  };
+}

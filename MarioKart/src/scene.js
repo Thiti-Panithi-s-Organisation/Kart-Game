@@ -21,15 +21,15 @@ const LOW_EXPOSURE = 1.15;
 export const MAX_SCREENS = 4;
 
 // Where each screen goes, as fractions of the window from the top left: [left, top, width, height].
-// Two players share it top and bottom, so each still sees far down the road; three or four get a
-// quarter each (with three, the empty quarter is left for the minimap).
+// Two players sit side by side; three or four get a quarter each (with three, the empty quarter is
+// left for the minimap).
 export function layout(count) {
   if (count <= 1) return [[0, 0, 1, 1]];
-  if (count === 2) return [[0, 0, 1, 0.5], [0, 0.5, 1, 0.5]];
+  if (count === 2) return [[0, 0, 0.5, 1], [0.5, 0, 0.5, 1]];
   return [[0, 0, 0.5, 0.5], [0.5, 0, 0.5, 0.5], [0, 0.5, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]].slice(0, count);
 }
 
-// A screen wider than 16:9 (two players, top and bottom) keeps the same view to the sides as a
+// A screen wider than 16:9 (a very wide window) keeps the same view to the sides as a
 // full screen and loses some height, instead of stretching sideways like a fish-eye lens.
 const WIDEST = 16 / 9;
 function fitFov(fov, aspect) {

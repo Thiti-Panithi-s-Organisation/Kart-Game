@@ -1,12 +1,15 @@
 // The minimap: the whole track from above, with a marker for every racer.
 // It knows nothing about karts or the network: give draw() a plain list of markers,
-//   { x, z, heading, color, you, stale }
-// where you marks a player on this computer (drawn as an arrow, on top), and stale marks
+//   { x, z, heading, look, color, you, stale }
+// look (character.js) draws the racer's own face: their body, skin, eyes and hat, in a ring of
+// color with a notch pointing the way they face. Without a look it is a dot (or an arrow for you).
+// you marks a player on this computer (drawn on top, bigger), and stale marks
 // a racer whose updates have stopped arriving (a laggy or dropped remote player: drawn faded).
 // The map is drawn once per track; each frame only the markers are drawn over it.
 // It is laid out like the map's picture on the vote screen (and the drawing it came from).
 
 import { ROAD, TUNNEL_HEIGHT } from './track.js';
+import { colorHex } from './character.js';
 
 const BOX = 200; // the longer side, in CSS pixels
 const PAD = 10;
@@ -102,28 +105,126 @@ export function createMinimap(canvas) {
     for (const r of order) {
       const [x, y] = place(r.x, r.z);
       g.globalAlpha = r.stale ? 0.35 : 1;
-      g.fillStyle = r.color || (r.you ? YOU : OTHER);
-      g.strokeStyle = '#2d2a3a';
-      g.lineWidth = 1.5 * ratio;
-      g.beginPath();
-      if (r.you) {
-        // An arrow pointing the way the kart faces.
-        const size = 8 * ratio;
-        const fx = -Math.sin(r.heading);
-        const fy = -Math.cos(r.heading);
-        g.moveTo(x + fx * size, y + fy * size);
-        g.lineTo(x - fx * size * 0.6 - fy * size * 0.6, y - fy * size * 0.6 + fx * size * 0.6);
-        g.lineTo(x - fx * size * 0.25, y - fy * size * 0.25);
-        g.lineTo(x - fx * size * 0.6 + fy * size * 0.6, y - fy * size * 0.6 - fx * size * 0.6);
-        g.closePath();
-      } else {
-        g.arc(x, y, 4.5 * ratio, 0, Math.PI * 2);
-      }
-      g.fill();
-      g.stroke();
+      if (r.look) face(g, x, y, r, ratio);
+      else dot(g, x, y, r, ratio);
     }
     g.globalAlpha = 1;
   }
 
   return { load, draw };
+}
+
+const css = (id, fallback) => { const h = colorHex(id); return h === null ? fallback : `#${h.toString(16).padStart(6, '0')}`; };
+const INK = '#2d2a3a';
+
+// A plain marker: an arrow for you, a dot for anyone else.
+function dot(g, x, y, r, ratio) {
+  g.fillStyle = r.color || (r.you ? YOU : OTHER);
+  g.strokeStyle = INK;
+  g.lineWidth = 1.5 * ratio;
+  g.beginPath();
+  if (r.you) {
+    const size = 8 * ratio;
+    const fx = -Math.sin(r.heading);
+    const fy = -Math.cos(r.heading);
+    g.moveTo(x + fx * size, y + fy * size);
+    g.lineTo(x - fx * size * 0.6 - fy * size * 0.6, y - fy * size * 0.6 + fx * size * 0.6);
+    g.lineTo(x - fx * size * 0.25, y - fy * size * 0.25);
+    g.lineTo(x - fx * size * 0.6 + fy * size * 0.6, y - fy * size * 0.6 - fx * size * 0.6);
+    g.closePath();
+  } else g.arc(x, y, 4.5 * ratio, 0, Math.PI * 2);
+  g.fill();
+  g.stroke();
+}
+
+// The racer's face, drawn small and always upright, so it reads at a glance.
+function face(g, x, y, r, ratio) {
+  const look = r.look;
+  const R = (r.you ? 10 : 7.5) * ratio; // the ring
+  const ring = r.color || (r.you ? YOU : OTHER);
+  const fx = -Math.sin(r.heading);
+  const fy = -Math.cos(r.heading);
+
+  // The notch: which way they are going.
+  g.fillStyle = ring;
+  g.strokeStyle = INK;
+  g.lineWidth = 1.5 * ratio;
+  g.beginPath();
+  g.moveTo(x + fx * R * 1.55, y + fy * R * 1.55);
+  g.lineTo(x + fy * R * 0.7, y - fx * R * 0.7);
+  g.lineTo(x - fy * R * 0.7, y + fx * R * 0.7);
+  g.closePath();
+  g.fill();
+  g.stroke();
+
+  // The ring, and the head in it.
+  g.beginPath();
+  g.arc(x, y, R, 0, Math.PI * 2);
+  g.fill();
+  g.stroke();
+  const h = R * 0.72;
+  g.save();
+  g.beginPath();
+  g.arc(x, y, R - 1.5 * ratio, 0, Math.PI * 2);
+  g.clip();
+  g.fillStyle = '#fff6e6';
+  g.fill();
+  g.fillStyle = css(look.skin, '#b79ced');
+  g.beginPath();
+  if (look.body === 'cube') g.roundRect(x - h, y - h * 0.8, h * 2, h * 2, h * 0.35);
+  else if (look.body === 'bean') g.ellipse(x, y + h * 0.15, h * 0.8, h * 1.1, 0, 0, Math.PI * 2);
+  else g.arc(x, y + h * 0.2, look.body === 'round' ? h * 1.05 : h * 0.95, 0, Math.PI * 2);
+  g.fill();
+
+  // Eyes.
+  const eye = (ex, size) => {
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.arc(x + ex, y + h * 0.05, size, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = INK;
+    g.beginPath();
+    g.arc(x + ex, y + h * 0.1, size * 0.5, 0, Math.PI * 2);
+    g.fill();
+  };
+  if (look.eyes === 'visor') {
+    g.fillStyle = INK;
+    g.beginPath();
+    g.roundRect(x - h * 0.75, y - h * 0.2, h * 1.5, h * 0.45, h * 0.2);
+    g.fill();
+  } else if (look.eyes === 'two') { eye(-h * 0.35, h * 0.28); eye(h * 0.35, h * 0.28); }
+  else if (look.eyes === 'three') { eye(-h * 0.5, h * 0.22); eye(0, h * 0.25); eye(h * 0.5, h * 0.22); }
+  else eye(0, h * 0.42);
+
+  // The hat, on top.
+  g.fillStyle = css(look.hatColor, '#ffc93c');
+  g.strokeStyle = g.fillStyle;
+  g.lineWidth = Math.max(1, h * 0.18);
+  const top = y - h * 0.75;
+  g.beginPath();
+  if (look.hat === 'cap' || look.hat === 'beanie') {
+    g.arc(x, top + h * 0.2, h * 0.85, Math.PI, 0);
+    g.fill();
+  } else if (look.hat === 'crown') {
+    g.moveTo(x - h * 0.7, top + h * 0.2);
+    for (let i = 0; i <= 4; i++) g.lineTo(x - h * 0.7 + i * h * 0.35, top + (i % 2 ? -h * 0.05 : -h * 0.45));
+    g.lineTo(x + h * 0.7, top + h * 0.2);
+    g.closePath();
+    g.fill();
+  } else if (look.hat === 'horns') {
+    for (const side of [-1, 1]) {
+      g.moveTo(x + side * h * 0.35, top + h * 0.15);
+      g.lineTo(x + side * h * 0.8, top - h * 0.5);
+      g.lineTo(x + side * h * 0.75, top + h * 0.3);
+    }
+    g.fill();
+  } else if (look.hat === 'antenna') {
+    g.moveTo(x, top + h * 0.1);
+    g.lineTo(x, top - h * 0.3);
+    g.stroke();
+    g.beginPath();
+    g.arc(x, top - h * 0.4, h * 0.22, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.restore();
 }
