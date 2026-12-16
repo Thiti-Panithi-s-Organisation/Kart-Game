@@ -13,9 +13,9 @@ motion blur and sharp shadows, for slower computers.
 ## Maps
 
 - **Lollipop Loop** and **The Long Way Home**: shorter tracks with ramps, kickers and curved jumps.
-- **Sky Canyon Rally** (11.3 km, one lap): a winding canyon anchors the map. You jump it once
+- **Sky Canyon Rally** (9.9 km, one lap): a winding canyon anchors the map. You jump it once
   (88 m, glide or fall in) and cross back on an arch bridge. Then come the Sky Ramp, a 40 m climb into
-  the clouds with a launch through a rainbow, two rivers, rock arches, and the Boost Run: 2 km dead
+  the clouds with a launch through a rainbow, two rivers, rock arches, and the Boost Run: 1 km dead
   straight, carpeted with boost pads, over a mega ramp and into a hairpin on the canyon's edge. Then a
   wavy road home with curved jumps. Cyan arrow pads boost you.
 
