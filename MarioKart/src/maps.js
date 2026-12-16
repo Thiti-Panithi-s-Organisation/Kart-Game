@@ -1,7 +1,8 @@
 // The maps you can vote for: two built in, plus the ones you draw.
-// A map is { id, name, points, ramps?, loops?, biome? }. Points are [x, z] in metres, in driving order.
+// A map is { id, name, points, ramps?, loops?, pads?, cubes?, biome? }. Points are [x, z] in metres, in driving order.
 
-import { createTrack } from './track.js';
+import { createTrack, RAMP_TYPES, WALL, PAD } from './track.js';
+import { cubeRowsFor, CUBE_LANES } from './powers.js';
 
 const KEY = 'kart-maps';
 const MIN_CORNER = 18; // tightest corner, as a radius in metres
@@ -307,25 +308,48 @@ function toWorld(pts, scale) {
     .map(([x, y]) => [x - first[0], y - first[1]].map((v) => Math.round(-v * scale * 10) / 10));
 }
 
-const RAMP_DOTS = { kicker: '#ffe14d', ramp: '#22d3c5', mega: '#ff3d8b', whoops: '#ff9f1c', cliff: '#b16cff', curve: '#7cff4d', canyon: '#ff6a00', sky: '#ffffff' };
+export const RAMP_DOTS = { kicker: '#ffe14d', ramp: '#22d3c5', mega: '#ff3d8b', whoops: '#ff9f1c', cliff: '#b16cff', curve: '#7cff4d', canyon: '#ff6a00', sky: '#ffffff' };
+const LOOP_COLOR = '#ff8fab';
+const PAD_COLOR = '#00e5ff';
+export const CUBE_COLOR = '#ffffff';
 
-// Draws a small picture of a map.
-export function drawPreview(canvas, map) {
-  const track = createTrack(map);
+// What a track has on it, in the form the map maker edits and a map saves.
+export function itemsOf(track) {
+  return {
+    ramps: track.ramps.filter((r) => r.type !== 'canyon').map((r) => ({ at: r.at, type: r.type })),
+    loops: [...track.loops],
+    pads: track.pads.filter((p) => !p.strip).map((p) => ({ at: p.at, side: p.side })),
+    cubes: cubeRowsFor(track),
+  };
+}
+
+// How a track fits on a canvas: place(point) gives canvas [x, y]; scale is pixels per metre.
+export function layout(canvas, track) {
   const xs = track.samples.map((p) => -p.x);
   const ys = track.samples.map((p) => -p.z);
   const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   const { width, height } = canvas;
-  const pad = 18;
+  const pad = Math.max(18, width * 0.04);
   const scale = Math.min((width - pad * 2) / (right - left), (height - pad * 2) / (bottom - top));
   const place = (p) => [
     width / 2 + (-p.x - (left + right) / 2) * scale,
     height / 2 + (-p.z - (top + bottom) / 2) * scale,
   ];
+  return { place, scale };
+}
+
+const rampLength = (r) => r.length ?? RAMP_TYPES[r.type].length;
+
+// Draws a track and what is on it. ghost: { kind, at, side, type, ok } shows where a click would put something.
+// highlight: an item to mark, like the one the eraser would take away.
+export function paintMap(canvas, track, items, { ghost, highlight } = {}) {
+  const { place, scale } = layout(canvas, track);
   const g = canvas.getContext('2d');
-  g.clearRect(0, 0, width, height);
-  g.lineJoin = 'round';
-  for (const [w, c] of [[12, '#fff6e6'], [8, '#6b6480']]) {
+  const big = canvas.width > 400; // the map maker, not a vote card
+  const road = Math.max(big ? 10 : 8, WALL * 2 * scale * 0.8);
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  g.lineJoin = g.lineCap = 'round';
+  for (const [w, c] of [[road + 4, '#fff6e6'], [road, '#6b6480']]) {
     g.lineWidth = w;
     g.strokeStyle = c;
     g.beginPath();
@@ -333,14 +357,80 @@ export function drawPreview(canvas, map) {
     g.closePath();
     g.stroke();
   }
-  const dot = (p, color, r) => {
+  const at = (metres, side = 0) => {
+    const p = track.pointAt(((metres % track.length) + track.length) % track.length);
+    return place({ x: p.x + p.rx * side, z: p.z + p.rz * side });
+  };
+  const dot = (spot, color, r) => {
     g.fillStyle = color;
     g.beginPath();
-    g.arc(...place(p), r, 0, Math.PI * 2);
+    g.arc(...spot, r, 0, Math.PI * 2);
     g.fill();
   };
-  for (const r of track.ramps) dot(track.pointAt(r.at), RAMP_DOTS[r.type], ['mega', 'cliff', 'sky'].includes(r.type) ? 7 : 5);
-  for (const at of track.loops) dot(track.pointAt(at), '#ff8fab', 6);
-  dot(track.samples[0], '#ff8a5c', 7);
+  const unit = Math.max(big ? 7 : 3, 3 * scale);
+
+  const drawRamp = (r, color) => {
+    g.strokeStyle = color;
+    g.lineWidth = road * 0.75;
+    g.beginPath();
+    for (let d = 0; d <= rampLength(r); d += 3) g.lineTo(...at(r.at + d));
+    g.stroke();
+    dot(at(r.at), color, ['mega', 'cliff', 'sky'].includes(r.type) ? unit * 1.5 : unit * 1.1);
+  };
+  const drawLoop = (l, color) => {
+    g.strokeStyle = color;
+    g.lineWidth = big ? 4 : 3;
+    g.beginPath();
+    g.arc(...at(l), unit * 1.8, 0, Math.PI * 2);
+    g.stroke();
+  };
+  const drawPad = (p, color) => {
+    const [x, y] = at(p.at + 4.5, p.side);
+    const s = Math.max(unit * 0.8, PAD.half * scale);
+    g.fillStyle = color;
+    g.beginPath();
+    g.moveTo(x, y - s); g.lineTo(x + s, y); g.lineTo(x, y + s); g.lineTo(x - s, y);
+    g.fill();
+  };
+  const drawCubes = (c, color) => {
+    const s = Math.max(unit * 0.5, 1.6 * scale);
+    g.fillStyle = color;
+    g.strokeStyle = '#2d2a3a';
+    g.lineWidth = 1.5;
+    const lanes = big ? CUBE_LANES : [0];
+    lanes.forEach((lane, i) => {
+      const [x, y] = at(c, big ? lane : 0);
+      const k = lanes.length > 1 ? 0.8 + 0.4 * (i === 1) : 1; // the middle box a little bigger, so a row reads as a row
+      g.fillRect(x - s * k, y - s * k, s * k * 2, s * k * 2);
+      g.strokeRect(x - s * k, y - s * k, s * k * 2, s * k * 2);
+    });
+  };
+  const draw = { ramp: drawRamp, loop: drawLoop, pad: drawPad, cubes: drawCubes };
+
+  for (const r of items.ramps) drawRamp(r, RAMP_DOTS[r.type]);
+  for (const l of items.loops) drawLoop(l, LOOP_COLOR);
+  for (const p of items.pads) drawPad(p, PAD_COLOR);
+  for (const c of items.cubes) drawCubes(c, CUBE_COLOR);
+  dot(place(track.samples[0]), '#ff8a5c', unit * 1.3); // the start line
+
+  if (highlight) {
+    g.globalAlpha = 0.85;
+    draw[highlight.kind](highlight.item, '#e0335c');
+    g.globalAlpha = 1;
+  }
+  if (ghost) {
+    g.globalAlpha = 0.6;
+    const color = ghost.ok ? '#ffffff' : '#e0335c';
+    if (ghost.kind === 'ramp') drawRamp({ at: ghost.at, type: ghost.type }, ghost.ok ? RAMP_DOTS[ghost.type] : color);
+    else draw[ghost.kind](ghost.kind === 'pad' ? { at: ghost.at, side: ghost.side } : ghost.at, color);
+    g.globalAlpha = 1;
+  }
+  return { place, scale };
+}
+
+// Draws a small picture of a map.
+export function drawPreview(canvas, map) {
+  const track = createTrack(map);
+  paintMap(canvas, track, itemsOf(track));
   return track;
 }

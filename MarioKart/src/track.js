@@ -196,7 +196,7 @@ function profile(points) {
 
 export const TUNNEL_HEIGHT = 9; // headroom in a tunnel: deeper than this underground, it has a roof
 
-export function createTrack({ points, ramps, loops, pads, strips, canyons, bridges, arches, splits, mountains, heights }) {
+export function createTrack({ points, ramps, loops, pads, cubes, strips, canyons, bridges, arches, splits, mountains, heights }) {
   const main = makePath(points, true);
   const { samples, length, nearest, pointAt } = main;
   const count = samples.length;
@@ -465,6 +465,8 @@ export function createTrack({ points, ramps, loops, pads, strips, canyons, bridg
     }
   }
   pads = pads.filter((p) => p.at > 0).sort((a, b) => a.at - b.at);
+  // Mystery box rows a map placed itself, as metres after the start line (or { near }). Otherwise powers.js picks.
+  const cubeRows = cubes ? cubes.map((c) => (typeof c === 'number' ? c : place(c))).sort((a, b) => a - b) : null;
 
   // Splits: another road leaves the main one at `from` and joins it again at `to`, by way of `via`.
   // heights: [[x, z, height], ...] along it (0 elsewhere). surface 'dirt' is slower unless you
@@ -538,7 +540,7 @@ export function createTrack({ points, ramps, loops, pads, strips, canyons, bridg
   };
 
   return {
-    samples, length, ramps, loops, pads, canyons, bridges, arches, branches, nearest, pointAt, groundAt, terrainAt, rockAt, locate, mountains, mountainAt, mountainRaw, gapAt,
+    samples, length, ramps, loops, pads, cubeRows, canyons, bridges, arches, branches, nearest, pointAt, groundAt, terrainAt, rockAt, locate, mountains, mountainAt, mountainRaw, gapAt,
     loopPoint, funnelAt,
   };
 }

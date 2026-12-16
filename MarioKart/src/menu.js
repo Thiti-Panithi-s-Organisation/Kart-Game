@@ -4,6 +4,7 @@ import { BUILT_IN, loadDrawn, saveDrawn, fromDrawing, drawPreview, lapsFor } fro
 import { createPlayers, PLAYER_COLORS } from './players.js';
 import { createSelect } from './select.js';
 import { readInput } from './input.js';
+import { createMapMaker } from './mapmaker.js';
 
 const MAX_DRAWN = 10;
 const $ = (id) => document.getElementById(id);
@@ -27,6 +28,8 @@ export function createMenu(onRace) {
   const maps = () => [...BUILT_IN, ...drawn];
   const canvas = $('paper');
   const g = canvas.getContext('2d');
+  const maker = createMapMaker({ canvas, toolbar: $('tools'), say: (text) => { $('drawText').textContent = text; } });
+  let editing = null; // the saved map being changed, or null for a new one
 
   function showSelect(at) {
     if (revealing) return;
@@ -59,6 +62,13 @@ export function createMenu(onRace) {
       marks.className = 'marks';
       card.append(marks, picture, name, info, count);
       if (!BUILT_IN.includes(map)) {
+        const edit = document.createElement('button');
+        edit.textContent = 'Edit';
+        edit.onclick = (e) => {
+          e.stopPropagation();
+          showDraw(map);
+        };
+        card.append(edit);
         const bin = document.createElement('button');
         bin.textContent = 'Delete';
         bin.onclick = (e) => {
@@ -135,20 +145,39 @@ export function createMenu(onRace) {
 
   // --- Drawing ---
 
-  function showDraw() {
+  // map: one of your saved maps to change, or leave out to draw a new one.
+  function showDraw(map) {
     if (revealing) return;
     $('voteView').hidden = true;
     $('drawView').hidden = false;
-    $('mapName').value = '';
+    $('mapName').value = map ? map.name : '';
     clearPaper();
+    if (map) {
+      editing = map;
+      const has = ['ramps', 'loops', 'pads', 'cubes'].every((k) => Array.isArray(map[k]));
+      startEditing(map.points, has ? { ramps: map.ramps, loops: map.loops, pads: map.pads, cubes: map.cubes } : null);
+    }
   }
 
   function clearPaper() {
     stroke = [];
     result = null;
+    editing = null;
+    maker.close();
+    $('tools').hidden = true;
+    $('addMap').textContent = 'Add to the vote';
     paint();
     $('addMap').disabled = true;
     $('drawText').textContent = 'Hold the mouse button and draw one big loop.';
+  }
+
+  // Second step: put loops, pads, mystery boxes and ramps on the road.
+  function startEditing(points, items) {
+    result = { points };
+    $('tools').hidden = false;
+    $('addMap').disabled = false;
+    $('addMap').textContent = editing ? 'Save changes' : 'Add to the vote';
+    maker.open(points, items);
   }
 
   function paint() {
@@ -182,12 +211,14 @@ export function createMenu(onRace) {
     ];
   };
   canvas.onpointerdown = (e) => {
+    if (maker.editing) { maker.click(position(e)); return; }
     clearPaper();
     drawing = true;
     try { canvas.setPointerCapture(e.pointerId); } catch { /* the pointer already left */ }
     stroke.push(position(e));
   };
   canvas.onpointermove = (e) => {
+    if (maker.editing) { maker.move(position(e)); return; }
     if (!drawing) return;
     const p = position(e);
     const last = stroke[stroke.length - 1];
@@ -204,27 +235,36 @@ export function createMenu(onRace) {
       paint();
       return;
     }
-    // Show the finished track in place of the rough line.
-    drawPreview(canvas, { points: result.points });
-    $('drawText').textContent = 'Great track! Give it a name and add it to the vote.';
-    $('addMap').disabled = false;
+    // Show the finished track in place of the rough line, ready to put things on.
+    startEditing(result.points);
+    $('drawText').textContent = 'Great track! Now place loops, speed pads, mystery boxes and ramps, or just name it and add it.';
   };
+  canvas.onpointerleave = () => maker.leave();
 
   $('addMap').onclick = () => {
     if (!result?.points) return;
+    const name = $('mapName').value.trim() || editing?.name || `Map ${drawn.length + 1}`;
+    const items = maker.editing ? maker.items() : {};
+    if (editing) {
+      const i = drawn.indexOf(editing);
+      drawn[i] = { ...editing, name, ...items };
+      saveDrawn(drawn);
+      cursors[0] = BUILT_IN.length + i;
+      showVote();
+      return;
+    }
     if (drawn.length >= MAX_DRAWN) {
       $('drawText').textContent = `You have ${MAX_DRAWN} maps already. Delete one first.`;
       return;
     }
-    const name = $('mapName').value.trim() || `Map ${drawn.length + 1}`;
-    drawn.push({ id: `drawn-${Date.now()}`, name, points: result.points });
+    drawn.push({ id: `drawn-${Date.now()}`, name, points: result.points, ...items });
     saveDrawn(drawn);
     cursors[0] = maps().length - 1;
     showVote();
   };
   $('clearPaper').onclick = clearPaper;
   $('toVote').onclick = showVote;
-  $('toDraw').onclick = showDraw;
+  $('toDraw').onclick = () => showDraw();
   $('toGarage').onclick = () => showSelect('vehicle');
   $('clearVotes').onclick = () => { if (!revealing) { votes = []; showCounts(); } };
   $('raceButton').onclick = race;

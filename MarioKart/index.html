@@ -85,6 +85,14 @@
   #raceButton, #addMap, #playersNext { background: #b8400f; }
   button:disabled { opacity: .4; cursor: default; }
   #paper { display: block; margin: 0 auto 16px; width: min(800px, 96vh, 100%); border-radius: 18px; background: #7cc99a; cursor: crosshair; touch-action: none; }
+  #tools { margin: -4px auto 16px; gap: 8px; max-width: 820px; }
+  #tools[hidden] { display: none; }
+  .tool { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; background: #fff6e6; color: #2d2a3a; border: 3px solid transparent; }
+  .tool::before { content: ''; width: 12px; height: 12px; border-radius: 50%; background: var(--dot); box-shadow: 0 0 0 1px #2d2a3a55; }
+  .tool.plain::before { display: none; }
+  .tool:hover { background: #fff; }
+  .tool[aria-pressed=true] { border-color: #d9531e; }
+  .card button + button { margin-left: 6px; }
   #mapName { font: inherit; padding: 10px 14px; border: 0; border-radius: 10px; width: 210px; }
   #buttons, .panel { z-index: 2; }
   /* Players screen */
@@ -192,6 +200,7 @@
     <h1>Draw a map</h1>
     <p id="drawText"></p>
     <canvas id="paper" width="800" height="500"></canvas>
+    <div class="row" id="tools" hidden></div>
     <div class="row">
       <input id="mapName" type="text" maxlength="24" placeholder="Name your map" aria-label="Map name">
       <button id="addMap">Add to the vote</button>
@@ -202,7 +211,7 @@
 </div>
 
 <div id="buttons">
-  <button id="mapsButton">Garage and maps (M)</button>
+  <button id="mapsButton">Players and maps (M)</button>
   <button id="padButton">Controller (C)</button>
   <button id="gfxButton">Graphics: High (G)</button>
   <button id="tuneButton">Tune the kart (T)</button>
