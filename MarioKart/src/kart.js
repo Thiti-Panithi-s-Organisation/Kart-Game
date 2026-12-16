@@ -2,7 +2,7 @@
 // and sliding is added on top, so it always stays controllable.
 // No graphics code in here, so the same rules can drive computer karts later.
 
-import { ROAD, WALL, LOOP_RADIUS, LOOP_SIDE } from './track.js';
+import { ROAD, WALL, LOOP_RADIUS, LOOP_SIDE, PAD } from './track.js';
 import { POWERS } from './powers.js';
 
 const GRAVITY = 32;
@@ -72,7 +72,7 @@ export function driftTier(kart) {
 // input: { steer: -1..1, go: 0..1, brake: 0..1, hop: true/false, drift: true/false, use: true/false }
 // Returns what happened, for effects: { boosted, bump, used, landed, wiped, respawned }
 export function stepKart(kart, input, dt, track, T) {
-  const events = { boosted: 0, bump: 0, used: null, landed: false, wiped: false, respawned: false };
+  const events = { boosted: 0, bump: 0, used: null, landed: false, wiped: false, respawned: false, pad: false };
   const { grounded } = kart;
   let jump = 0;
 
@@ -272,6 +272,16 @@ export function stepKart(kart, input, dt, track, T) {
       kart.vy -= (active.moon ? MOON_GRAVITY : GRAVITY) * dt;
     }
     kart.y += kart.vy * dt;
+    if (ground < -5 && kart.y < -1) {
+      // Fell into a valley: tumble to the bottom, then try again from before the ramp, at full speed.
+      const r = track.ramps.find((q) => near.at >= q.at && near.at <= q.at + q.length);
+      kart.crash = {
+        vx, vz, vy: kart.vy, loop: r ? r.at : near.at, floor: ground + 0.6, back: 150, speed: T.topSpeed, landed: 0,
+      };
+      Object.assign(kart, { gliding: false, boost: 0 });
+      endDrift(kart);
+      return events;
+    }
     if (kart.y - ground > GLIDE_HEIGHT) kart.gliding = true;
     if (kart.y <= ground) {
       events.landed = kart.gliding;
@@ -283,6 +293,16 @@ export function stepKart(kart, input, dt, track, T) {
   kart.pitch += (pitchTarget - kart.pitch) * ease(10, dt);
 
   kart.onGrass = near.dist > ROAD + 0.5 && kart.grounded && !active.bubble;
+
+  // Boost pads
+  if (kart.grounded) {
+    const side = (kart.x - near.x) * -near.tz + (kart.z - near.z) * near.tx;
+    const pad = track.pads.find((p) => near.at >= p.at && near.at <= p.at + PAD.length && Math.abs(side - p.side) < PAD.half);
+    if (pad) {
+      if (kart.boost < PAD.seconds * 0.5) events.pad = true;
+      kart.boost = Math.max(kart.boost, PAD.seconds);
+    }
+  }
 
   // --- Progress: driving backwards counts down, so laps cannot be cheated ---
   let moved = near.at - kart.trackAt;
@@ -362,19 +382,20 @@ function stepCrash(kart, dt, track, events) {
     kart.z += crash.vz * dt;
     kart.y += crash.vy * dt;
     kart.pitch += 5 * dt; // tumble
-    if (kart.y > 0) return;
-    kart.y = 0;
+    const floor = crash.floor ?? 0;
+    if (kart.y > floor) return;
+    kart.y = floor;
     kart.speed = 0;
     events.wiped = true;
   }
   crash.landed += dt;
   if (crash.landed < WIPEOUT_TIME) return;
 
-  const at = Math.max(5, crash.loop - RUN_UP);
+  const at = Math.max(5, crash.loop - (crash.back ?? RUN_UP));
   const road = track.pointAt(at);
   Object.assign(kart, {
     x: road.x, y: 0, z: road.z, heading: Math.atan2(road.tx, road.tz),
-    speed: RESTART_SPEED, slide: 0, steer: 0, lean: 0, pitch: 0, vy: 0, climb: 0,
+    speed: crash.speed ?? RESTART_SPEED, slide: 0, steer: 0, lean: 0, pitch: 0, vy: 0, climb: 0,
     grounded: true, onGrass: false, crash: null,
     travel: kart.travel + at - kart.trackAt, trackAt: at,
   });

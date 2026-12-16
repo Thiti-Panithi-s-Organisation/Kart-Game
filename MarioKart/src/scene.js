@@ -1,42 +1,68 @@
-// Everything you can see. Simple shapes for now; make it pretty here later.
+// Everything you see: the world, the kart, effects and the chase camera.
+// What the track is made of is in world.js; particles and screen effects are in effects.js.
 
 import * as THREE from 'three';
-import { ROAD, WALL, RAMP_LENGTH, LOOP_HALF_WIDTH } from './track.js';
-import { drawIcon } from './powers.js';
-import { buildRacer, flapWings, throwAway } from './racer.js';
+import { drawIcon, POWERS } from './powers.js';
+import { buildRacer, animateRacer, throwAway, loadKarts } from './racer.js';
+import { buildWorld, buildSky, loadProps, wind, SUN, BIOMES } from './world.js';
+import { createParticles, createSkids, createPost } from './effects.js';
 
-const SPARKS = [0xf4ead8, 0x9be564, 0xffc93c, 0xff5fa2]; // dust, then boost levels 1 to 3
+const SPARKS = ['#fff4d6', '#3dff8a', '#ffd21f', '#ff3df0']; // dust, then boost levels 1 to 3
+const QUALITY_KEY = 'kart-graphics';
+const CONFETTI = ['#ff2d55', '#ffcc00', '#00c2ff', '#7c4dff', '#00e676', '#ff6d00'];
 
 export function createScene() {
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap; // crisp edges
   document.body.prepend(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xffd9c2);
-  scene.fog = new THREE.Fog(0xffd9c2, 110, 330);
-  scene.add(new THREE.HemisphereLight(0xfff4e8, 0x6a8f7a, 1.9));
-
-  const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+  const hemi = new THREE.HemisphereLight(0xbfe3ff, 0x4a7a3a, 0.55);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xfff0d8, 3.6); // strong sun, weak fill: bold, high-contrast shadows
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
-  Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, far: 120 });
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.03;
+  Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 1, far: 300 });
   scene.add(sun, sun.target);
+  const pmrem = new THREE.PMREMGenerator(renderer);
 
-  const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 600);
+  const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 2500);
+  let high = localStorage.getItem(QUALITY_KEY) !== 'low';
+  let post = null;
   const resize = () => {
+    renderer.setPixelRatio(Math.min(devicePixelRatio, high ? 2 : 1));
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
+    post?.setSize(innerWidth, innerHeight);
+  };
+  const applyQuality = () => {
+    sun.shadow.mapSize.setScalar(high ? 4096 : 1536);
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+    post = high ? createPost(renderer, scene, camera) : null;
+    resize();
   };
   addEventListener('resize', resize);
-  resize();
+  applyQuality();
+
+  let props = null;
+  const ready = Promise.all([loadProps().then((p) => { props = p; }), loadKarts()]);
 
   let kart = null;
-  const sparks = buildSparks(scene);
+  let track = null;
   let world = null;
+  let sky = null;
   let drawCubes = () => {};
+  const glow = createParticles(scene, { max: 2500, glow: true });
+  const smoke = createParticles(scene, { max: 1800 });
+  const skids = createSkids(scene);
+  const shadow = blobShadow();
+  scene.add(shadow);
 
   let camHeading = null;
   let camY = 0;
@@ -44,18 +70,54 @@ export function createScene() {
   let close = 0; // 1 when the camera has moved in for a loop
   const look = new THREE.Vector3();
   let wingSize = 0;
-  let flutter = 0;
+  let clock = 0;
   let wrecked = false;
   let fallCamera = null; // stands beside the loop during a wipeout
+  let shake = 0;
+  let dustColor = '#ffffff';
+  let wasFinished = false;
+
+  function burst(x, y, z, count, o) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const up = Math.random();
+      const sp = (o.speed ?? 8) * (0.4 + Math.random() * 0.6);
+      (o.system || glow).spawn({
+        x, y, z, vx: Math.cos(a) * sp * (1 - up * 0.5), vy: up * sp * (o.lift ?? 1), vz: Math.sin(a) * sp * (1 - up * 0.5),
+        life: (o.life ?? 0.6) * (0.6 + Math.random() * 0.6), size: o.size ?? 0.35, end: o.end,
+        color: Array.isArray(o.color) ? o.color[i % o.color.length] : o.color, bright: o.bright ?? 3,
+        gravity: o.gravity ?? 12, drag: o.drag ?? 1.5, alpha: o.alpha,
+      });
+    }
+  }
 
   return {
+    ready,
+    root: scene, // for testing and exporting
+
     // Swap to another map.
-    load(track, cubes) {
+    load(newTrack, cubes, biomeName = 'meadow') {
+      track = newTrack;
       if (world) throwAway(world);
-      world = new THREE.Group();
-      buildWorld(world, track);
-      drawCubes = buildCubes(world, cubes);
+      if (sky) throwAway(sky);
+      const biome = BIOMES[biomeName] || BIOMES.meadow;
+      world = buildWorld(track, props, biomeName);
+      drawCubes = buildCubes(world, cubes, (c) => burst(c.x, c.y + 1.5, c.z, 40, { color: CONFETTI, speed: 10, size: 0.4 }));
       scene.add(world);
+      sky = buildSky(biome);
+      scene.add(sky);
+      const horizon = new THREE.Color(biome.sky[2]);
+      scene.fog = new THREE.Fog(horizon, 170, 760);
+      hemi.color.set(biome.sky[1]);
+      hemi.groundColor.set(biome.grass[1]);
+      dustColor = biome.shoulder;
+      // Light bouncing off the sky and ground: an environment map made from the sky itself.
+      const envScene = new THREE.Scene();
+      envScene.add(buildSky(biome));
+      scene.environment?.dispose();
+      scene.environment = pmrem.fromScene(envScene, 0.02).texture;
+      scene.environmentIntensity = 0.5;
+      skids.clear();
     },
 
     setRacer({ cart, wings }) {
@@ -64,14 +126,29 @@ export function createScene() {
       scene.add(kart.root);
     },
 
+    // G key: trade the glow, speed effects and sharpest shadows for speed.
+    toggleQuality() {
+      high = !high;
+      localStorage.setItem(QUALITY_KEY, high ? 'high' : 'low');
+      applyQuality();
+      return high;
+    },
+    get high() { return high; },
+
     // view: the kart state, already smoothed between physics steps
+    // info.fx: what happened since the last frame (landed, bump, boosted, used, wiped)
     render(view, info, T, dt) {
       const { x, y, z, heading, lean, pitch, steer, speed } = view;
+      clock += dt;
+      wind.value = clock;
+      const fx = info.fx || {};
+      const fwd = [Math.sin(heading + lean), Math.cos(heading + lean)];
+      const rear = (side) => [x - fwd[0] * 0.85 - fwd[1] * side, z - fwd[1] * 0.85 + fwd[0] * side];
 
       kart.root.position.set(x, y, z);
       kart.root.rotation.set(-pitch, heading + lean, info.gliding ? steer * 0.3 : 0, 'YXZ');
       // A wipeout ends in a burst of confetti.
-      if (info.wrecked && !wrecked) for (let i = 0; i < 40; i++) sparks.emit(x, z, i * 0.7, 1 + (i % 3));
+      if (info.wrecked && !wrecked) burst(x, y + 1, z, 90, { color: CONFETTI, speed: 14, size: 0.45, life: 1.2 });
       wrecked = info.wrecked;
       kart.root.visible = !wrecked;
 
@@ -79,25 +156,93 @@ export function createScene() {
       wingSize += ((info.gliding ? 1 : 0) - wingSize) * (1 - Math.exp(-12 * dt));
       kart.wings.visible = wingSize > 0.03;
       kart.wings.scale.setScalar(Math.max(0.03, wingSize));
-      flutter += dt;
-      flapWings(kart, flutter);
+      animateRacer(kart, clock);
       kart.body.rotation.z = steer * Math.min(1, speed / T.topSpeed) * 0.07;
       kart.body.rotation.x = info.boosting ? -0.06 : 0;
       for (const w of kart.wheels) {
         w.spin.rotation.x += (speed * dt) / w.radius;
-        w.tyre.color.set(info.active.paws ? 0xf08a3c : 0x2d2a3a);
+        w.tyre.color.set(info.active.paws ? 0xff8a1c : 0x221d2e);
         if (w.front) w.pivot.rotation.y = -steer * 0.45;
       }
       for (const f of kart.flames) {
         f.visible = info.boosting;
-        f.scale.z = 0.8 + Math.random() * 0.6;
+        f.scale.set(1, 1, 0.7 + Math.random() * 0.7);
       }
-
       kart.bubble.visible = info.active.bubble > 0;
+      kart.bubble.rotation.y += dt;
       drawCubes(dt);
 
-      if (info.drifting && info.grounded) sparks.emit(x, z, heading + lean, info.tier);
-      sparks.update(dt);
+      // --- Effects ---
+      const onGround = info.grounded && !info.looping && !info.crashing;
+      if (info.drifting && onGround) {
+        for (const side of [-0.95, 0.95]) {
+          const [wx, wz] = rear(side);
+          const tier = info.tier;
+          glow.spawn({
+            x: wx, y: y + 0.15, z: wz, vx: -fwd[0] * 4 + (Math.random() - 0.5) * 6, vy: 2 + Math.random() * 3,
+            vz: -fwd[1] * 4 + (Math.random() - 0.5) * 6, life: 0.35, size: tier ? 0.3 + tier * 0.06 : 0.18,
+            color: SPARKS[tier], bright: tier ? 4 : 1.5, gravity: 14,
+          });
+          if (Math.random() < 0.6) {
+            smoke.spawn({
+              x: wx, y: y + 0.3, z: wz, vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random(), vz: (Math.random() - 0.5) * 2,
+              life: 0.9, size: 0.7, end: 2.6, color: '#ffffff', alpha: 0.35, drag: 2,
+            });
+          }
+        }
+      }
+      if (info.onGrass && onGround && speed > 6 && Math.random() < 0.7) {
+        const [wx, wz] = rear(Math.random() < 0.5 ? -0.95 : 0.95);
+        smoke.spawn({
+          x: wx, y: y + 0.3, z: wz, vx: -fwd[0] * 3 + (Math.random() - 0.5) * 3, vy: 1.5 + Math.random() * 2,
+          vz: -fwd[1] * 3 + (Math.random() - 0.5) * 3, life: 0.8, size: 0.6, end: 2.2, color: dustColor, alpha: 0.6, gravity: 2, drag: 2,
+        });
+      }
+      skids.mark(info.drifting && onGround && y < 0.2 ? [rear(-0.95), rear(0.95)] : [null, null], 0);
+      if (info.boosting && !wrecked) {
+        for (const f of kart.flames) {
+          const p = f.getWorldPosition(new THREE.Vector3());
+          glow.spawn({
+            x: p.x - fwd[0] * 0.6, y: p.y, z: p.z - fwd[1] * 0.6,
+            vx: -fwd[0] * (8 + Math.random() * 4) + (Math.random() - 0.5) * 2, vy: (Math.random() - 0.3) * 2,
+            vz: -fwd[1] * (8 + Math.random() * 4) + (Math.random() - 0.5) * 2,
+            life: 0.25, size: 0.55, end: 0.1, color: Math.random() < 0.5 ? '#ff3df0' : '#ffb21f', bright: 3,
+          });
+        }
+      }
+      if (fx.landed) {
+        burst(x, y + 0.2, z, 26, { system: smoke, color: dustColor, speed: 7, lift: 0.25, size: 0.9, end: 2.8, life: 0.9, gravity: 1, drag: 2.5, bright: 1, alpha: 0.6 });
+        shake = Math.min(1, shake + 0.45);
+      }
+      if (fx.bump) {
+        burst(x + fwd[0] * 1.2, y + 0.8, z + fwd[1] * 1.2, 14, { color: '#ffe14d', speed: 6, size: 0.25, life: 0.4 });
+        shake = Math.min(1, shake + Math.min(0.7, fx.bump / 25));
+      }
+      if (fx.boosted) burst(x - fwd[0] * 1.5, y + 0.6, z - fwd[1] * 1.5, 10 + fx.boosted * 8, { color: SPARKS[fx.boosted], speed: 7, size: 0.35 });
+      if (fx.used) burst(x, y + 1.2, z, 50, { color: POWERS[fx.used].color, speed: 9, size: 0.4, life: 0.7 });
+      if (fx.wiped) shake = 1;
+      if (fx.pad) {
+        burst(x - fwd[0], y + 0.4, z - fwd[1], 30, { color: ['#00e5ff', '#ffffff'], speed: 8, size: 0.35, lift: 0.6 });
+        shake = Math.min(1, shake + 0.25);
+      }
+      if (info.finished && !wasFinished) burst(x, y + 2, z, 160, { color: CONFETTI, speed: 16, size: 0.5, life: 2.2, gravity: 6, lift: 1.4 });
+      if (info.finished && Math.random() < 0.5) {
+        burst(x + (Math.random() - 0.5) * 10, y + 7, z + (Math.random() - 0.5) * 10, 3, { color: CONFETTI, speed: 3, size: 0.4, life: 2, gravity: 3 });
+      }
+      wasFinished = info.finished;
+      glow.update(dt);
+      smoke.update(dt);
+
+      // The kart's own soft shadow, so you can always tell where you will land.
+      if (track && !info.looping && !info.crashing) {
+        const ground = track.groundAt(track.nearest(x, z).at);
+        const height = Math.max(0, y - ground);
+        shadow.visible = true;
+        shadow.position.set(x, ground + 0.1, z);
+        shadow.rotation.y = heading + lean;
+        shadow.scale.setScalar(1 + height * 0.08);
+        shadow.material.opacity = 0.55 * Math.max(0.25, 1 - height / 25);
+      } else shadow.visible = false;
 
       // The camera turns a little later than the kart. That lag is what feels smooth.
       if (camHeading === null || info.snapCamera) camHeading = heading;
@@ -128,306 +273,90 @@ export function createScene() {
       place(5, 1.3, look);
       camera.up.set(-sx * ps, pc, -sz * ps);
       if (info.crashing) {
-        fallCamera ??= new THREE.Vector3(x + sz * 15 - sx * 9, 6, z - sx * 15 - sz * 9);
+        fallCamera ??= new THREE.Vector3(x + sz * 15 - sx * 9, Math.max(6, y + 8), z - sx * 15 - sz * 9);
         camera.position.copy(fallCamera);
         camera.up.set(0, 1, 0);
         look.set(x, y + 1, z);
       } else fallCamera = null;
+      // Shake after bumps and hard landings.
+      shake = Math.max(0, shake - dt * 1.8);
+      if (shake > 0) {
+        const s = shake * shake * 0.35;
+        camera.position.x += (Math.random() - 0.5) * s;
+        camera.position.y += (Math.random() - 0.5) * s;
+        camera.position.z += (Math.random() - 0.5) * s;
+      }
       camera.lookAt(look);
       const fov = 62 + 10 * Math.min(1, Math.max(0, speed / T.topSpeed)) + (info.boosting ? 9 : 0);
       camera.fov += (fov - camera.fov) * (1 - Math.exp(-5 * dt));
       camera.updateProjectionMatrix();
 
-      sun.position.set(x + 25, 50, z - 20);
-      sun.target.position.set(x, 0, z);
-      renderer.render(scene, camera);
+
+      // The sun follows the kart, so its sharp shadows are always round you.
+      sun.position.set(x + SUN.x * 120, y + SUN.y * 120, z + SUN.z * 120);
+      sun.target.position.set(x, y, z);
+      sky.position.copy(camera.position);
+      if (world.userData.clouds) world.userData.clouds.rotation.y = clock * 0.004;
+      if (world.userData.pads) world.userData.pads.offset.y = (clock * 2.2) % 1;
+      glow.scale.value = smoke.scale.value = renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
+
+      const rush = Math.min(1, Math.max(0, (speed / T.topSpeed - 0.75) / 0.35)) * 0.6 + (info.boosting ? 0.5 : 0);
+      if (post) post.render(dt, Math.min(1, rush));
+      else renderer.render(scene, camera);
     },
   };
 }
 
-// A flat ribbon that follows the track between two sideways offsets.
-function ribbon(track, from, to, y, colorAt) {
-  const pos = [];
-  const col = [];
-  const index = [];
-  const color = new THREE.Color();
-  const n = track.samples.length;
-  for (let i = 0; i < n; i++) {
-    const a = track.samples[i];
-    const b = track.samples[(i + 1) % n];
-    const hex = colorAt(i);
-    if (hex === null) continue;
-    const base = pos.length / 3;
-    for (const [p, side] of [[a, from], [a, to], [b, from], [b, to]]) {
-      pos.push(p.x + p.rx * side, y, p.z + p.rz * side);
-      color.set(hex);
-      col.push(color.r, color.g, color.b);
-    }
-    index.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  geo.setIndex(index);
-  geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({
-    vertexColors: true, side: THREE.DoubleSide,
-  }));
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-function checker(a, b, repeat) {
+function blobShadow() {
   const c = document.createElement('canvas');
-  c.width = c.height = 64;
+  c.width = c.height = 128;
   const g = c.getContext('2d');
-  g.fillStyle = a;
-  g.fillRect(0, 0, 64, 64);
-  g.fillStyle = b;
-  g.fillRect(0, 0, 32, 32);
-  g.fillRect(32, 32, 32, 32);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(repeat[0], repeat[1]);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
-
-function buildWorld(scene, track) {
-  const xs = track.samples.map((p) => p.x);
-  const zs = track.samples.map((p) => p.z);
-  const [left, right] = [Math.min(...xs) - 70, Math.max(...xs) + 70];
-  const [back, front] = [Math.min(...zs) - 70, Math.max(...zs) + 70];
-  const wide = right - left + 800;
-  const deep = front - back + 800;
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(wide, deep),
-    new THREE.MeshLambertMaterial({ map: checker('#7cc99a', '#73c091', [wide / 16, deep / 16]) }),
-  );
-  ground.position.set((left + right) / 2, 0, (back + front) / 2);
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  scene.add(ground);
-
-  scene.add(ribbon(track, -ROAD, ROAD, 0.03, (i) => (i % 12 < 6 ? 0x6b6480 : 0x716a87)));
-  scene.add(ribbon(track, -0.2, 0.2, 0.05, (i) => (i % 12 < 6 ? 0xf4ead8 : null)));
-  for (const s of [-1, 1]) {
-    scene.add(ribbon(track, s * ROAD, s * (ROAD + 0.9), 0.06, (i) => (i % 8 < 4 ? 0xff8a5c : 0xfff6e6)));
-  }
-
-  for (const at of track.ramps) scene.add(buildRamp(track, at));
-
-  for (const at of track.loops) scene.add(buildLoop(track, at));
-
-  // Start line
-  const start = track.samples[0];
-  const line = new THREE.Mesh(
-    new THREE.PlaneGeometry(ROAD * 2, 2.4),
-    new THREE.MeshLambertMaterial({ map: checker('#ffffff', '#2d2a3a', [8, 1]) }),
-  );
-  line.rotation.set(-Math.PI / 2, 0, Math.atan2(start.tx, start.tz));
-  line.position.set(start.x, 0.08, start.z);
-  scene.add(line);
-
-  const dummy = new THREE.Object3D();
-  const color = new THREE.Color();
-
-  // Walls: rounded bumpers all the way round
-  const spots = [];
-  for (let i = 0; i < track.samples.length; i += 8) {
-    const p = track.samples[i];
-    for (const s of [-1, 1]) {
-      const x = p.x + p.rx * s * (WALL + 0.6);
-      const z = p.z + p.rz * s * (WALL + 0.6);
-      if (track.nearest(x, z).dist > WALL) spots.push([x, z]);
-    }
-  }
-  // More bumpers where the road narrows before a loop
-  for (const loop of track.loops) {
-    for (let at = loop - 58; at < loop; at += 3) {
-      const p = track.pointAt(at);
-      track.funnelAt(at).forEach((side, i) => {
-        const s = side + (i ? 2 : -2);
-        if (Math.abs(s) < WALL) spots.push([p.x + p.rx * s, p.z + p.rz * s]);
-      });
-    }
-  }
-  const bumpers = new THREE.InstancedMesh(
-    new THREE.SphereGeometry(0.9, 12, 8), new THREE.MeshLambertMaterial(), spots.length);
-  spots.forEach(([x, z], i) => {
-    dummy.position.set(x, 0.5, z);
-    dummy.updateMatrix();
-    bumpers.setMatrixAt(i, dummy.matrix);
-    bumpers.setColorAt(i, color.set(i % 4 < 2 ? 0x4fb3bf : 0xfff6e6));
-  });
-  scene.add(bumpers);
-
-  // Lollipop trees
-  const trees = [];
-  const wanted = Math.min(1500, Math.round(((right - left) * (front - back)) / 700));
-  let seed = 7;
-  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < wanted * 3 && trees.length < wanted; i++) {
-    const x = left + random() * (right - left);
-    const z = back + random() * (front - back);
-    if (track.nearest(x, z).dist > WALL + 5) trees.push([x, z, 0.8 + random() * 0.9]);
-  }
-  const trunks = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.3, 0.4, 4, 6), new THREE.MeshLambertMaterial({ color: 0xfff6e6 }), trees.length);
-  const tops = new THREE.InstancedMesh(
-    new THREE.SphereGeometry(2, 12, 9), new THREE.MeshLambertMaterial(), trees.length);
-  const candy = [0xff8fab, 0xb79ced, 0x6fd0c5, 0xffb86b];
-  trees.forEach(([x, z, s], i) => {
-    dummy.scale.setScalar(s);
-    dummy.position.set(x, 2 * s, z);
-    dummy.updateMatrix();
-    trunks.setMatrixAt(i, dummy.matrix);
-    dummy.position.y = 5.2 * s;
-    dummy.updateMatrix();
-    tops.setMatrixAt(i, dummy.matrix);
-    tops.setColorAt(i, color.set(candy[i % candy.length]));
-  });
-  scene.add(trunks, tops);
-}
-
-function buildRamp(track, start) {
-  const SLICES = 14;
-  const pos = [];
-  const col = [];
-  const color = new THREE.Color();
-  const quad = (a, b, c, d, hex) => {
-    for (const p of [a, b, c, b, d, c]) {
-      pos.push(...p);
-      color.set(hex);
-      col.push(color.r, color.g, color.b);
-    }
-  };
-  const edge = (i) => {
-    const at = start + (RAMP_LENGTH * i) / SLICES;
-    const p = track.pointAt(at);
-    const y = track.groundAt(Math.min(at, start + RAMP_LENGTH)) + 0.1;
-    return [-1, 1].map((s) => [p.x + p.rx * s * WALL, y, p.z + p.rz * s * WALL]);
-  };
-  const floor = ([x, , z]) => [x, 0, z];
-  for (let i = 0; i < SLICES; i++) {
-    const [a, b] = edge(i);
-    const [c, d] = edge(i + 1);
-    quad(a, b, c, d, i % 4 < 2 ? 0x4fb3bf : 0xfff6e6);
-    quad(floor(a), a, floor(c), c, 0x2f7f8a);
-    quad(b, floor(b), d, floor(d), 0x2f7f8a);
-  }
-  const [l, r] = edge(SLICES);
-  quad(l, r, floor(l), floor(r), 0x2f7f8a);
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
-  mesh.receiveShadow = true;
+  const grad = g.createRadialGradient(64, 64, 8, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(10,6,20,1)');
+  grad.addColorStop(1, 'rgba(10,6,20,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  const geo = new THREE.PlaneGeometry(2.6, 3.6);
+  geo.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+  }));
+  mesh.renderOrder = 1;
   return mesh;
 }
 
-// A candy-striped loop, with a rail along both sides.
-function buildLoop(track, at) {
-  const SLICES = 96;
-  const pos = [];
-  const col = [];
-  const color = new THREE.Color();
-  const quad = (a, b, c, d, hex) => {
-    for (const p of [a, b, c, b, d, c]) {
-      pos.push(p.x, p.y + 0.12, p.z);
-      color.set(hex);
-      col.push(color.r, color.g, color.b);
-    }
-  };
-  const w = LOOP_HALF_WIDTH;
-  for (let i = 0; i < SLICES; i++) {
-    const [a, b] = [i, i + 1].map((k) => (k / SLICES) * Math.PI * 2);
-    const strip = (from, to, hex) => quad(
-      track.loopPoint(at, a, from), track.loopPoint(at, a, to),
-      track.loopPoint(at, b, from), track.loopPoint(at, b, to), hex);
-    strip(-w, w, i % 8 < 4 ? 0xff8fab : 0xfff6e6);
-    strip(-w - 0.5, -w, 0x8a6fc9);
-    strip(w, w + 0.5, 0x8a6fc9);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  // Ignores light and shadow, so the stripes stay bright upside down.
-  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
-  mesh.castShadow = true;
-  return mesh;
-}
-
-function buildCubes(scene, cubes) {
+// Power-up cubes: glossy, glowing, with a spinning ring. onTaken(cube) when one is picked up.
+function buildCubes(group, cubes, onTaken) {
   const geo = new THREE.BoxGeometry(1.7, 1.7, 1.7);
   const map = new THREE.CanvasTexture(drawIcon('mystery'));
   map.colorSpace = THREE.SRGBColorSpace;
-  const material = new THREE.MeshLambertMaterial({ map });
-  const meshes = cubes.map(() => {
-    const m = new THREE.Mesh(geo, material);
-    m.castShadow = true;
-    scene.add(m);
-    return m;
+  const material = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.55, roughness: 0.25 });
+  const ringGeo = new THREE.TorusGeometry(1.45, 0.06, 6, 40);
+  const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd21f').multiplyScalar(3.5) });
+  const items = cubes.map(() => {
+    const cube = new THREE.Mesh(geo, material);
+    cube.castShadow = true;
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    group.add(cube, ring);
+    return { cube, ring, wait: 0 };
   });
   let t = 0;
   return (dt) => {
     t += dt;
-    meshes.forEach((m, i) => {
+    items.forEach((it, i) => {
       const c = cubes[i];
+      if (c.wait > it.wait + 1) onTaken(c);
+      it.wait = c.wait;
+      const y = c.y + 1.5 + Math.sin(t * 2.5 + i) * 0.2;
       // Sway instead of spinning, so the picture always faces the driver.
-      m.position.set(c.x, 1.5 + Math.sin(t * 2.5 + i) * 0.2, c.z);
-      m.rotation.y = c.facing + Math.sin(t * 1.5 + i) * 0.35;
-      m.scale.setScalar(c.wait ? Math.max(0.001, 1 - c.wait * 4) : 1); // grows back at the end
+      it.cube.position.set(c.x, y, c.z);
+      it.cube.rotation.y = c.facing + Math.sin(t * 1.5 + i) * 0.35;
+      const grow = c.wait ? Math.max(0.001, 1 - c.wait * 4) : 1; // grows back at the end
+      it.cube.scale.setScalar(grow);
+      it.ring.position.set(c.x, y, c.z);
+      it.ring.rotation.set(Math.PI / 2 + Math.sin(t + i) * 0.4, t * 2 + i, 0);
+      it.ring.scale.setScalar(grow);
     });
-  };
-}
-
-function buildSparks(scene) {
-  const MAX = 160;
-  const mesh = new THREE.InstancedMesh(
-    new THREE.OctahedronGeometry(0.16), new THREE.MeshBasicMaterial(), MAX);
-  mesh.frustumCulled = false;
-  const color = new THREE.Color();
-  const dummy = new THREE.Object3D();
-  const list = Array.from({ length: MAX }, () => ({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }));
-  list.forEach((_, i) => mesh.setColorAt(i, color.set(0xffffff)));
-  scene.add(mesh);
-  let next = 0;
-
-  return {
-    emit(x, z, angle, tier) {
-      const fx = Math.sin(angle);
-      const fz = Math.cos(angle);
-      for (const side of [-0.9, 0.9]) {
-        const p = list[next];
-        p.life = 0.35;
-        p.x = x - fx * 1.1 - fz * side;
-        p.z = z - fz * 1.1 + fx * side;
-        p.y = 0.2;
-        p.vx = -fx * 4 + (Math.random() - 0.5) * 5;
-        p.vz = -fz * 4 + (Math.random() - 0.5) * 5;
-        p.vy = 2 + Math.random() * 3;
-        mesh.setColorAt(next, color.set(SPARKS[tier]));
-        next = (next + 1) % MAX;
-      }
-      mesh.instanceColor.needsUpdate = true;
-    },
-    update(dt) {
-      list.forEach((p, i) => {
-        p.life = Math.max(0, p.life - dt);
-        p.vy -= 14 * dt;
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.z += p.vz * dt;
-        dummy.position.set(p.x, p.y, p.z);
-        dummy.scale.setScalar(p.life / 0.35);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(i, dummy.matrix);
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-    },
   };
 }

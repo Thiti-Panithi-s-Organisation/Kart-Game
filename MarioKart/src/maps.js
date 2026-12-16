@@ -1,5 +1,5 @@
 // The maps you can vote for: two built in, plus the ones you draw.
-// A map is { id, name, points, ramps? }. Points are [x, z] in metres, in driving order.
+// A map is { id, name, points, ramps?, loops?, biome? }. Points are [x, z] in metres, in driving order.
 
 import { createTrack } from './track.js';
 
@@ -10,11 +10,44 @@ const METRES_PER_PIXEL = 1.7;
 const MIN_LENGTH = 700;
 const MAX_STRETCH = 3; // how much a cramped drawing may be enlarged
 
+// Helpers for drawing big maps in code.
+const line = (a, b, step = 20) => { // evenly spaced, so the smooth curve does not overshoot
+  const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
+  return Array.from({ length: n }, (_, i) => [a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n]);
+};
+// Part of a circle, from one angle to another in degrees (0 = +x, 90 = +z).
+const arc = (cx, cz, r, from, to, step = 18) => {
+  const n = Math.max(2, Math.round((Math.abs(to - from) * Math.PI * r) / 180 / step));
+  return Array.from({ length: n }, (_, i) => {
+    const a = ((from + ((to - from) * i) / n) * Math.PI) / 180;
+    return [cx + Math.cos(a) * r, cz + Math.sin(a) * r];
+  });
+};
+
+// Sky Canyon's great canyon: a meander west to east, its half width growing towards the east.
+const canyonZ = (x) => 650 + 100 * Math.sin(x / 150);
+const lerpTable = (table, v) => {
+  for (let i = 1; i < table.length; i++) {
+    if (v <= table[i][0]) {
+      const [a, wa] = table[i - 1];
+      const [b, wb] = table[i];
+      const t = Math.max(0, (v - a) / (b - a));
+      return wa + (wb - wa) * t * t * (3 - 2 * t);
+    }
+  }
+  return table[table.length - 1][1];
+};
+const CANYON_W = [[-640, 8], [-560, 34], [-236, 43], [0, 48], [236, 50], [500, 40], [707, 30], [1000, 38], [1250, 26], [1340, 8]];
+const canyonW = (x) => lerpTable(CANYON_W, x);
+const CANYON = Array.from({ length: 67 }, (_, i) => -640 + i * 30);
+
+
 export const BUILT_IN = [
   {
     id: 'loop',
     name: 'Lollipop Loop',
-    ramps: [340, 825, 1145, 1760],
+    biome: 'meadow',
+    ramps: [{ at: 340, type: 'kicker' }, { at: 825, type: 'ramp' }, { at: 1145, type: 'curve' }, { at: 1760, type: 'ramp' }],
     points: [
       [0, 0], [0, 90], [10, 170], [50, 215], [105, 205], [130, 160], [125, 105],
       [150, 65], [200, 60], [235, 95], [235, 150], [265, 195], [320, 200],
@@ -27,6 +60,7 @@ export const BUILT_IN = [
   {
     id: 'tour',
     name: 'The Long Way Home',
+    biome: 'forest',
     points: [
       [0, 0], [0, 120], [0, 240], [30, 340], [120, 380], [210, 340], [240, 250],
       [240, 150], [290, 80], [380, 70], [450, 130], [460, 230], [440, 330],
@@ -36,6 +70,52 @@ export const BUILT_IN = [
       [350, -290], [420, -370], [530, -380], [640, -410], [670, -500],
       [600, -580], [490, -590], [380, -560], [280, -510], [230, -420],
       [220, -310], [180, -230], [100, -220], [30, -190], [0, -110],
+    ],
+  },
+  {
+    // One great winding canyon anchors the map. The road jumps it once, swings along its north side
+    // to a teardrop hairpin, plunges back over it on a bridge, wraps round its east tip, and comes
+    // home off the Sky Ramp, a dash to the canyon's lip with a hairpin on the edge, and a wavy road with curving jumps.
+    id: 'skyway',
+    name: 'Sky Canyon Rally',
+    biome: 'canyon',
+    canyons: [
+      { points: CANYON.map((x) => [x, canyonZ(x), canyonW(x)]) },
+      // Two rivers in shallow gullies, each crossed on a bridge
+      { water: true, depth: 6, points: [[120, -520, 8], [110, -450, 13], [60, -250, 14], [130, -60, 14], [60, 150, 13], [120, 330, 12], [75, 520, 10], [65, 590, 6]] },
+      { water: true, depth: 6, points: [[1140, 255, 6], [1180, 250, 12], [1350, 200, 14], [1550, 280, 14], [1750, 230, 13], [1950, 300, 12], [2010, 320, 6]] },
+    ],
+    // Free-flowing points: the spline through them does the curving. The only straight runs are
+    // the two crossings, which meet the canyon head on.
+    points: [
+      [-740, 40], [-690, 140], [-640, 240], // start
+      [-540, 310], [-420, 330], [-300, 360], [-245, 410], [-236, 460],
+      [-236, 520], [-236, 600], [-234, 680], // the canyon jump
+      [-215, 770], [-150, 840], [-40, 870], [90, 880], [230, 905],
+      [370, 960], [480, 1050], [570, 1150], [640, 1195], [700, 1160], // the teardrop hairpin
+      [712, 1060], [708, 960], [707, 820], [707, 700], [707, 600], [707, 500], [710, 400], // down, over the bridge
+      [760, 310], [880, 280], [1040, 370], [1220, 480], [1390, 570],
+      [1470, 690], [1430, 800], [1330, 860], // round the east tip
+      [1380, 960], [1520, 1000], [1630, 945], [1690, 840], // the Sky Ramp: up into the clouds...
+      [1704, 720], [1706, 600], [1706, 480], [1704, 360], [1700, 240], // ...and a long glide down, over a river
+      [1665, 110], [1560, 35], [1420, 5], [1250, -15], [1060, -50], [950, -78], // home...
+      [880, -62], [835, -18], [775, 80], [690, 220], [605, 360], [545, 458], // ...flat out into the middle...
+      [505, 525], [460, 572], [415, 568], [392, 520], // ...hairpin on the canyon's lip...
+      [375, 430], [325, 345], [262, 268], [228, 170], [242, 65], [222, -35], // ...and a swerve back out
+      [100, -140], [-40, -105], [-240, -165], // ...and the waves
+      [-430, -110], [-600, -60], [-720, -40],
+    ],
+    loops: [{ near: [-680, 160] }, { near: [707, 1000] }],
+    bridges: [{ near: [707, 550] }, { near: [95, -140] }, { near: [1700, 245] }],
+    arches: [{ near: [230, 905] }, { near: [690, 220] }, { near: [-420, 330] }],
+    // The canyon jump, the Sky Ramp, a mega ramp and jumps that curve with the road.
+    ramps: [
+      { near: [-236, 550], type: 'canyon', launch: 50, height: 15, landHeight: 6 },
+      { near: [1700, 790], type: 'sky' },
+      { near: [1470, 690], type: 'curve' },
+      { near: [800, 40], type: 'mega' },
+      { near: [-40, -105], type: 'curve' },
+      { near: [-240, -165], type: 'curve' },
     ],
   },
 ];
@@ -194,6 +274,8 @@ function toWorld(pts, scale) {
     .map(([x, y]) => [x - first[0], y - first[1]].map((v) => Math.round(-v * scale * 10) / 10));
 }
 
+const RAMP_DOTS = { kicker: '#ffe14d', ramp: '#22d3c5', mega: '#ff3d8b', whoops: '#ff9f1c', cliff: '#b16cff', curve: '#7cff4d', canyon: '#ff6a00', sky: '#ffffff' };
+
 // Draws a small picture of a map.
 export function drawPreview(canvas, map) {
   const track = createTrack(map);
@@ -224,7 +306,7 @@ export function drawPreview(canvas, map) {
     g.arc(...place(p), r, 0, Math.PI * 2);
     g.fill();
   };
-  for (const at of track.ramps) dot(track.pointAt(at), '#6fd0c5', 5);
+  for (const r of track.ramps) dot(track.pointAt(r.at), RAMP_DOTS[r.type], ['mega', 'cliff', 'sky'].includes(r.type) ? 7 : 5);
   for (const at of track.loops) dot(track.pointAt(at), '#ff8fab', 6);
   dot(track.samples[0], '#ff8a5c', 7);
   return track;

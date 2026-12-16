@@ -1,8 +1,12 @@
 // The 3D models of our carts, wings and driver. The front is +z.
 
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-const lambert = (color, more) => new THREE.MeshLambertMaterial({ color, ...more });
+// Glossy toy plastic. The old name stays so the parts below read the same.
+const lambert = (color, more) => new THREE.MeshStandardMaterial({ color, roughness: 0.38, metalness: 0.05, ...more });
+const metal = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.25, metalness: 0.9 });
 
 function add(parent, geo, color, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(geo, lambert(color));
@@ -15,55 +19,29 @@ function add(parent, geo, color, x = 0, y = 0, z = 0) {
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 const ball = (r) => new THREE.SphereGeometry(r, 20, 16);
 
-// Each cart adds its body and says where the driver sits and how big its wheels are.
-const BODIES = {
-  tub(body) {
-    add(body, box(1.3, 0.4, 2.5), 0x1fa39a, 0, 0.55, 0);
-    add(body, box(0.9, 0.3, 0.8), 0xfff6e6, 0, 0.7, 1.15);
-    add(body, box(1.5, 0.5, 0.5), 0x167a75, 0, 0.85, -1.05);
-    add(body, box(1.7, 0.1, 0.45), 0xff8a5c, 0, 1.4, -1.3);
-    return { seat: 0, wheel: 0.45 };
-  },
-  pickle(body) {
-    const hull = new THREE.CapsuleGeometry(0.58, 2.2, 8, 18);
-    hull.rotateX(Math.PI / 2);
-    add(body, hull, 0x5f9e3a, 0, 0.7, 0.1);
-    for (const [x, y, z] of [[0.35, 1.12, 0.9], [-0.3, 1.15, 1.2], [0.55, 0.85, 0.5], [-0.56, 0.8, 0.9], [0.5, 0.95, -0.9], [-0.5, 0.95, -0.7]]) {
-      add(body, ball(0.1), 0x86c455, x, y, z);
-    }
-    add(body, box(0.1, 0.8, 0.6), 0xffc93c, 0, 1.45, -1.25);
-    add(body, box(1.5, 0.1, 0.5), 0xffc93c, 0, 0.8, -1.3);
-    return { seat: 0.1, wheel: 0.4 };
-  },
-  toast(body) {
-    add(body, box(1.5, 0.3, 2.3), 0xb9733a, 0, 0.55, 0);
-    add(body, box(1.3, 0.1, 2.1), 0xf6d9a0, 0, 0.73, 0);
-    add(body, box(0.5, 0.14, 0.5), 0xffdf5a, 0.1, 0.83, 0.75).rotation.y = 0.4;
-    for (const z of [-0.95, -1.25]) {
-      add(body, box(1.3, 0.8, 0.16), 0xb9733a, 0, 1.1, z);
-      add(body, box(1.1, 0.64, 0.18), 0xf6d9a0, 0, 1.1, z);
-    }
-    return { seat: 0.05, wheel: 0.42 };
-  },
-  muffin(body) {
-    add(body, new THREE.CylinderGeometry(0.95, 0.65, 0.75, 14), 0xd96b8f, 0, 0.75, 0).material.flatShading = true;
-    const top = add(body, ball(1.08), 0x8a5a3c, 0, 1.1, 0);
-    top.scale.y = 0.42;
-    for (const [x, z] of [[0.6, 0.5], [-0.5, 0.65], [0.1, 0.9], [0.75, -0.2], [-0.8, -0.1], [0.4, -0.75], [-0.35, -0.8]]) {
-      add(body, ball(0.11), 0x4a4fa3, x, 1.4, z);
-    }
-    return { seat: 0.35, wheel: 0.66 };
-  },
-  sneaker(body) {
-    add(body, box(1.25, 0.22, 2.8), 0xffffff, 0, 0.45, 0.1);
-    add(body, box(1.1, 0.5, 1.7), 0x3f7fd9, 0, 0.8, -0.4);
-    const toe = add(body, ball(0.6), 0xffffff, 0, 0.56, 1);
-    toe.scale.set(0.95, 0.75, 1);
-    add(body, box(1.1, 0.55, 0.3), 0x2f62ad, 0, 1.2, -1.1);
-    for (const z of [0.3, 0.5]) add(body, box(0.9, 0.08, 0.1), 0xffc93c, 0, 1.06, z);
-    return { seat: 0.05, wheel: 0.42 };
-  },
+// The cart bodies are modelled in Blender (art/build_karts.py -> assets/karts.glb).
+// Here: how high the driver sits on each, and how big its wheels are.
+const SEATS = {
+  tub: { seat: 0, wheel: 0.45 },
+  pickle: { seat: 0.1, wheel: 0.4 },
+  toast: { seat: 0.05, wheel: 0.42 },
+  muffin: { seat: 0.35, wheel: 0.66 },
+  sneaker: { seat: 0.05, wheel: 0.42 },
 };
+const bodies = {};
+
+// Call once before building any racer.
+export async function loadKarts() {
+  const gltf = await new GLTFLoader().loadAsync('assets/karts.glb');
+  for (const node of gltf.scene.children) {
+    node.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      o.userData.keep = true; // shared by every copy: never thrown away
+    });
+    bodies[node.name.replace('cart_', '')] = node;
+  }
+}
 
 function stalk(wings, color) {
   add(wings, new THREE.CylinderGeometry(0.06, 0.09, 1.4), color, 0, 0.7, 0);
@@ -159,24 +137,40 @@ export function buildRacer(cartId, wingsId) {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  const { seat, wheel } = BODIES[cartId](body);
+  const { seat, wheel } = SEATS[cartId];
+  body.add(bodies[cartId].clone()); // keeps its Blender placement
 
   // The driver: a one-eyed blob
   const driver = new THREE.Group();
   driver.position.y = seat;
   body.add(driver);
   add(driver, ball(0.55), 0xb79ced, 0, 1.3, -0.25).scale.y = 1.2;
-  add(driver, ball(0.24), 0xffffff, 0, 1.5, 0.2);
-  add(driver, ball(0.11), 0x2d2a3a, 0, 1.5, 0.4);
+  const eye = new THREE.Group();
+  eye.position.set(0, 1.5, 0.2);
+  driver.add(eye);
+  add(eye, ball(0.24), 0xffffff);
+  add(eye, ball(0.11), 0x1a1626, 0, 0, 0.2);
+  add(eye, ball(0.04), 0xffffff, 0.04, 0.05, 0.3); // a shine in the eye
   add(driver, new THREE.CylinderGeometry(0.03, 0.03, 0.5), 0x8a6fc9, 0, 2.1, -0.25);
   add(driver, ball(0.13), 0xffc93c, 0, 2.4, -0.25);
 
+  // Exhaust pipes, and boost flames that glow: a hot core inside a pink shell.
   const flames = [-0.4, 0.4].map((x) => {
-    const geo = new THREE.ConeGeometry(0.22, 1.2, 10);
-    geo.rotateX(-Math.PI / 2);
-    geo.translate(0, 0, -0.6);
-    const f = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xff5fa2 }));
-    f.position.set(x, 0.7, -1.3);
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.5, 12, 1, true), metal(0xc9c9d6));
+    pipe.rotation.x = Math.PI / 2;
+    pipe.position.set(x, 0.7, -1.35);
+    body.add(pipe);
+    const f = new THREE.Group();
+    f.position.set(x, 0.7, -1.55);
+    for (const [r, len, color, glow] of [[0.24, 1.5, 0xff3df0, 2.5], [0.12, 0.9, 0xfff2b0, 5]]) {
+      const geo = new THREE.ConeGeometry(r, len, 12);
+      geo.rotateX(-Math.PI / 2);
+      geo.translate(0, 0, -len / 2);
+      f.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+        color: new THREE.Color(color).multiplyScalar(glow), transparent: true, opacity: 0.9,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      })));
+    }
     f.visible = false;
     body.add(f);
     return f;
@@ -189,15 +183,28 @@ export function buildRacer(cartId, wingsId) {
     pivot.position.set(x, wheel, z);
     pivot.add(spin);
     root.add(pivot);
-    const tyre = new THREE.CylinderGeometry(wheel, wheel, 0.4, 16);
+    // A chunky tyre with rounded shoulders, turned on a lathe, and a chrome hub.
+    const w2 = 0.22;
+    const profile = [];
+    for (let i = 0; i <= 12; i++) {
+      const a = -Math.PI / 2 + (i / 12) * Math.PI;
+      profile.push(new THREE.Vector2(wheel - 0.13 + Math.cos(a) * 0.13, Math.sin(a) * w2));
+    }
+    profile.unshift(new THREE.Vector2(wheel * 0.5, -w2));
+    profile.push(new THREE.Vector2(wheel * 0.5, w2));
+    const tyre = new THREE.LatheGeometry(profile, 28);
     tyre.rotateZ(Math.PI / 2);
-    const tyreMesh = add(spin, tyre, 0x2d2a3a);
-    add(spin, box(0.43, wheel * 1.1, 0.14), 0xffc93c);
+    const tyreMesh = add(spin, tyre, 0x221d2e);
+    tyreMesh.material.roughness = 0.85;
+    const hub = new THREE.CylinderGeometry(wheel * 0.55, wheel * 0.5, w2 * 2 + 0.02, 16);
+    hub.rotateZ(Math.PI / 2);
+    spin.add(new THREE.Mesh(hub, metal(0xffd21f)));
+    add(spin, box(w2 * 2 + 0.06, wheel * 0.75, 0.1), 0xff3d6e); // spokes, to see them turn
+    add(spin, box(w2 * 2 + 0.06, 0.1, wheel * 0.75), 0xff3d6e);
     wheels.push({ pivot, spin, front, radius: wheel, tyre: tyreMesh.material });
   }
 
-  const bubble = new THREE.Mesh(
-    ball(2), lambert(0x9fe8ff, { transparent: true, opacity: 0.3, depthWrite: false }));
+  const bubble = new THREE.Mesh(ball(2), bubbleMaterial());
   bubble.position.y = 1.2;
   bubble.visible = false;
   root.add(bubble);
@@ -207,16 +214,42 @@ export function buildRacer(cartId, wingsId) {
   const leaves = WING_SHAPES[wingsId](wings);
   root.add(wings);
 
-  return { root, body, wheels, flames, bubble, wings, leaves };
+  return { root, body, wheels, flames, bubble, wings, leaves, eye };
 }
 
-export function flapWings(racer, time) {
+// Wings flap, and the driver blinks now and then.
+export function animateRacer(racer, time) {
   for (const { leaf, side } of racer.leaves) leaf.rotation.z = side * (0.2 + Math.sin(time * 9) * 0.05);
+  const blink = (time % 3.7) < 0.12;
+  racer.eye.scale.y = blink ? 0.12 : 1;
+}
+
+// A soap bubble: clear in the middle, rainbow-bright round the edge.
+function bubbleMaterial() {
+  return new THREE.ShaderMaterial({
+    vertexShader: /* glsl */`
+      varying vec3 vNormal, vView;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vView = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */`
+      varying vec3 vNormal, vView;
+      void main() {
+        float rim = pow(1.0 - abs(dot(vNormal, vView)), 2.5);
+        vec3 rainbow = 0.5 + 0.5 * cos(6.28 * (rim * 1.5 + vec3(0.0, 0.33, 0.67)));
+        gl_FragColor = vec4(mix(vec3(0.6, 0.95, 1.0), rainbow, rim) * (0.4 + rim * 2.0), 0.08 + rim * 0.7);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
 }
 
 export function throwAway(object) {
   object.removeFromParent();
   object.traverse((o) => {
+    if (o.userData.keep) return;
     o.geometry?.dispose();
     o.material?.map?.dispose();
     o.material?.dispose();
@@ -229,14 +262,25 @@ export function createShowroom(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(canvas.width, canvas.height, false);
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.shadowMap.enabled = true;
   const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0xfff4e8, 0x6a8f7a, 2.2));
-  const sun = new THREE.DirectionalLight(0xffffff, 2);
-  sun.position.set(4, 8, 6);
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.6;
+  scene.add(new THREE.HemisphereLight(0xbfe3ff, 0xffb38a, 0.8));
+  const sun = new THREE.DirectionalLight(0xfff0d8, 3);
+  sun.position.set(4, 9, 5);
+  sun.castShadow = true;
   scene.add(sun);
+  // A round stage under the kart, catching its shadow.
+  const stage = new THREE.Mesh(new THREE.CylinderGeometry(2.7, 2.8, 0.24, 48),
+    new THREE.MeshStandardMaterial({ color: 0xff9ec4, roughness: 0.45 }));
+  stage.position.y = -0.12;
+  stage.receiveShadow = true;
+  scene.add(stage);
   const camera = new THREE.PerspectiveCamera(35, canvas.width / canvas.height, 0.1, 50);
-  camera.position.set(0, 4, 10.5);
-  camera.lookAt(0, 2, 0);
+  camera.position.set(0, 3.4, 8.2);
+  camera.lookAt(0, 1.3, 0);
   let racer = null;
   let time = 0;
 
@@ -244,12 +288,13 @@ export function createShowroom(canvas) {
     show(cartId, wingsId) {
       if (racer) throwAway(racer.root);
       racer = buildRacer(cartId, wingsId);
+      racer.root.traverse((o) => { o.castShadow = o.isMesh && o.material.blending !== THREE.AdditiveBlending; });
       scene.add(racer.root);
     },
     draw(dt) {
       time += dt;
       racer.root.rotation.y = 0.6 + time * 0.6;
-      flapWings(racer, time);
+      animateRacer(racer, time);
       renderer.render(scene, camera);
     },
   };
