@@ -133,10 +133,10 @@ export function createScene() {
       skids.clear();
     },
 
-    // choice: the garage's { vehicle, engine, wheels, glider } parts
-    setRacer(choice) {
+    // choice: the garage's { vehicle, engine, wheels, glider } parts; look: the driver and paint
+    setRacer(choice, look) {
       if (kart) throwAway(kart.root);
-      kart = buildRacer(Object.fromEntries(Object.entries(choice).map(([kind, part]) => [kind, part.id])));
+      kart = buildRacer(Object.fromEntries(Object.entries(choice).map(([kind, part]) => [kind, part.id])), look);
       scene.add(kart.root);
     },
 

@@ -19,6 +19,18 @@ Every part adds or takes points on eight stats: acceleration, top speed, handlin
 boost, air and off-road. The bars show your racer's totals; point at a part to see what it would
 change (striped green for a gain, red for a loss). The same points decide how the kart drives.
 
+## Your driver
+
+The garage starts with your driver: a name, a body (Blob, Bean, Cube, Round), a skin colour, eyes
+(one, two, three or a visor) and a hat (antenna, cap, beanie, crown, horns or nothing) in any
+colour. Under the vehicles you can repaint it: a main colour and a trim colour, or keep it as built.
+**Surprise me** picks everything at random and keeps your name. The look is only for show; it does
+not change the stats.
+
+The look is a small set of ids (`src/character.js`), saved on this computer and ready to send to
+other players later: `toWire()` packs a racer (look and parts), and `fromWire()` checks one that
+came from someone else, so a strange or broken message still builds a normal racer.
+
 ## Maps
 
 - **Lollipop Loop** and **The Long Way Home**: shorter tracks with ramps, kickers and curved jumps.
@@ -48,7 +60,8 @@ A canyon jump sizes its gap to where the road crosses the canyon.
 | `src/kart.js` | Driving rules: speed, steering, hop, drift, boost, walls |
 | `src/powers.js` | Power-ups: names, how long they last, where the cubes are |
 | `src/garage.js` | The parts, the eight stats, how they change the driving, and the garage screen |
-| `src/racer.js` | 3D models: vehicles with their wheels, engines and gliders, and the driver |
+| `src/character.js` | Your driver's look and the kart's paint: the choices, the name rules, saving and sending |
+| `src/racer.js` | 3D models: vehicles with their wheels, engines and gliders, paint, and the driver |
 | `src/maps.js` | The built-in maps, and turning drawings into tracks |
 | `src/menu.js` | The draw and vote screens before a race |
 | `src/track.js` | Builds a smooth road from a map's points |

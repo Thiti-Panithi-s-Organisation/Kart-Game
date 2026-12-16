@@ -44,7 +44,7 @@ function startRace(map) {
   const old = map.id === 'loop' ? localStorage.getItem('kart-best-1906') : 0;
   best = Number(localStorage.getItem(bestKey) || old) || 0;
   scene.load(track, cubes, map.biome);
-  scene.setRacer(menu.racer);
+  scene.setRacer(menu.racer, menu.look);
   document.body.classList.add('racing');
   restart();
 }

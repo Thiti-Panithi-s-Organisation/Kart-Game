@@ -208,6 +208,7 @@ export function createMenu(onRace) {
 
   return {
     racer: garage.choice, // { vehicle, engine, wheels, glider }
+    look: garage.look, // the driver and paint, see character.js
     isOpen: () => !$('menu').hidden,
     open() {
       votes = {};
