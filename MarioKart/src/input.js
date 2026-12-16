@@ -40,6 +40,23 @@ export function keyPressed(code) {
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* start fresh */ }
 
+// Browsers name the same controller differently ("Pro Controller (Vendor: 057e Product: 2009)"
+// in Chrome, "057e-2009-Pro Controller" in Firefox), and some rename it on reconnect. Taught
+// buttons are kept under the maker and model numbers where the name has them, so they stick.
+function padKey(id) {
+  const chrome = /Vendor:\s*([0-9a-f]{4})\s*Product:\s*([0-9a-f]{4})/i.exec(id);
+  const firefox = /^([0-9a-f]{1,4})-([0-9a-f]{1,4})-/i.exec(id);
+  const m = chrome || firefox;
+  return m ? `usb:${m[1].padStart(4, '0')}:${m[2].padStart(4, '0')}`.toLowerCase() : id;
+}
+
+// The buttons for this controller: the ones taught for it, else the browser's standard layout
+// when it knows the controller, else the last buttons anybody taught (most people have one pad).
+function mapFor(pad) {
+  return saved[padKey(pad.id)] || saved[pad.id]
+    || (pad.mapping === 'standard' ? STANDARD : saved.last || STANDARD);
+}
+
 let activeIndex = -1;
 let learning = null;
 let startWasDown = false;
@@ -75,7 +92,7 @@ export function readInput() {
   if (!pad) return out;
   if (learning) { updateLearning(pad); return { ...out, steer: 0, go: 0, brake: 0, hop: false, drift: false, use: false }; }
 
-  const map = saved[pad.id] || STANDARD;
+  const map = mapFor(pad);
   let stick = read(pad, map.steer[0]);
   const size = Math.abs(stick);
   // Ignore tiny stick wobble, and be gentle near the middle for small corrections.
@@ -117,7 +134,11 @@ export function stopLearning() {
 
 export function forgetPad() {
   const pad = getPad();
-  if (pad) delete saved[pad.id];
+  if (pad) {
+    if (JSON.stringify(saved.last) === JSON.stringify(saved[padKey(pad.id)])) delete saved.last;
+    delete saved[padKey(pad.id)];
+    delete saved[pad.id];
+  }
   localStorage.setItem(KEY, JSON.stringify(saved));
 }
 
@@ -151,7 +172,8 @@ function updateLearning(pad) {
     L.onPrompt('Got it! Let go…');
     return;
   }
-  saved[pad.id] = L.map;
+  saved[padKey(pad.id)] = L.map;
+  saved.last = L.map;
   localStorage.setItem(KEY, JSON.stringify(saved));
   learning = null;
   L.onPrompt('All set. Go drive!');
