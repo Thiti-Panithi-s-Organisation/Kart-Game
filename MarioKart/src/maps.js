@@ -103,13 +103,43 @@ export const BUILT_IN = [
       [1195, -609], [1091, -439], [987, -268], [883, -97], [779, 74], [675, 245],
       [545, 458], // ...into the Boost Run: 1 km of pads, dead straight into the middle...
       [505, 525], [460, 572], [415, 568], [392, 520], // ...hairpin on the canyon's lip...
-      [375, 430], [325, 345], [262, 268], [228, 170], [242, 65], [222, -35], // ...and a swerve back out
-      [100, -140], [-40, -105], [-240, -165], // ...and the waves
+      [340, 448], [250, 425], [160, 428], [98, 428], // ...west over the river...
+      [68, 433], [48, 452], [36, 482], [-5, 516], [-60, 526], [-110, 507], [-143, 468], [-151, 420], [-143, 390], // ...up round Mine Mesa...
+      [-120, 375], [-95, 365], [-70, 341], // ...over the top and off the edge...
+      [-40, 312], [0, 270], [20, 190], [10, 80], // ...down to the plain...
+      [-40, -105], [-240, -165], // ...and the waves
       [-430, -110], [-600, -60], [-720, -40],
+    ],
+    // The canyon crossing splits three ways: the jump in the middle, a bridge round to the left,
+    // and a mineshaft to the right that dives under the rim, runs along the canyon floor and
+    // climbs out the far side. Dirt down there: slower unless your racer is good off-road.
+    splits: [
+      {
+        name: 'bridge', from: [-640, 240], to: [-150, 840], width: 5, padEvery: 55,
+        via: [[-655, 335], [-615, 445], [-560, 555], [-520, 640], [-492, 712], [-455, 785], [-385, 832], [-285, 852]],
+      },
+      {
+        name: 'mineshaft', from: [-330, 352], to: [230, 905], surface: 'dirt', width: 6.4,
+        via: [[-262, 370], [-200, 400], [-150, 460], [-115, 528], [-88, 570], [-55, 614], [-24, 652], [8, 700],
+          [52, 768], [102, 832], [165, 878]],
+        heights: [[-220, 387, 0], [-88, 570, -44.9], [-9, 673, -44.9], [122, 849, 0]],
+      },
+    ],
+    // Mine Mesa: the mine runs under it, and late in the lap the road spirals up its side, crosses
+    // the top and launches off the far edge.
+    mountains: [
+      { x: -60, z: 420, height: 32, top: 80, foot: 120, bulge: [[188, 40]] },
+      // Two rolling hills the road rides straight over: a big one on the way south, a small one near home.
+      { x: 1765, z: -120, height: 16, top: 12, foot: 150, hill: true },
+      { x: -575, z: -75, height: 8, top: 8, foot: 115, hill: true },
+    ],
+    heights: [
+      [68, 433, 0], [-151, 420, 25], [-110, 370, 32], [-72, 343, 32.5, 'gap'], [10, 250, 0],
+      [1698, 120, 0, 'ground'], [1700, -470, 0], [-430, -110, 0, 'ground'], [-720, -40, 0],
     ],
     loops: [{ near: [-680, 160] }, { near: [857, 1000] }],
     strips: [{ from: [1138, -516], to: [618, 338] }],
-    bridges: [{ near: [857, 600] }, { near: [95, -140] }, { near: [1700, 245] }],
+    bridges: [{ near: [857, 600] }, { near: [98, 428] }, { near: [1700, 245] }],
     arches: [{ near: [230, 905] }, { near: [690, 220] }, { near: [-420, 330] }],
     // The canyon jump, the Sky Ramp, a mega ramp and jumps that curve with the road.
     ramps: [

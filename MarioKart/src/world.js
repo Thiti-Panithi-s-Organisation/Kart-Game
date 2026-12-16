@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { ROAD, WALL, LOOP_HALF_WIDTH, PAD } from './track.js';
+import { ROAD, WALL, LOOP_HALF_WIDTH, PAD, TUNNEL_HEIGHT } from './track.js';
 
 export const SUN = new THREE.Vector3(32, 40, -26).normalize(); // direction the sunlight comes from
 
@@ -274,10 +274,18 @@ function speckle(g, size, colors, count, maxR) {
 }
 
 // Spots near the road, quickly: a grid of road samples.
-function roadIndex(track) {
+// roads: the main track and the parts of side routes up on the surface. A narrow road counts
+// as further away, by how much narrower it is, so "more than WALL" always means off every road.
+function roadIndex(track, branchParts = []) {
   const CELL = 16;
   const grid = new Map();
-  track.samples.forEach((p, i) => {
+  const points = track.samples.map((p) => ({ x: p.x, z: p.z, extra: 0 }));
+  for (const { b, kind } of branchParts) {
+    b.samples.forEach((p, i) => {
+      if (kind[i] !== 'tunnel') points.push({ x: p.x, z: p.z, extra: WALL - b.widthAt(p.at).wall });
+    });
+  }
+  points.forEach((p, i) => {
     const key = `${Math.floor(p.x / CELL)},${Math.floor(p.z / CELL)}`;
     if (!grid.has(key)) grid.set(key, []);
     grid.get(key).push(i);
@@ -291,12 +299,12 @@ function roadIndex(track) {
     for (let i = -r; i <= r; i++) {
       for (let j = -r; j <= r; j++) {
         for (const k of grid.get(`${cx + i},${cz + j}`) || []) {
-          const p = track.samples[k];
-          best = Math.min(best, (p.x - x) ** 2 + (p.z - z) ** 2);
+          const p = points[k];
+          best = Math.min(best, Math.hypot(p.x - x, p.z - z) + p.extra);
         }
       }
     }
-    return Math.sqrt(best);
+    return best;
   };
 }
 
@@ -305,7 +313,7 @@ function roadIndex(track) {
 function roadHeight(track) {
   return (at) => {
     const r = track.ramps.find((q) => at >= q.at && at <= q.at + q.length);
-    if (!r) return 0;
+    if (!r) return track.gapAt(at) ? NaN : track.groundAt(at); // no road over a gap you jump
     if (r.type === 'canyon') {
       const d = at - r.at;
       if (d < r.launch) return 0;
@@ -331,6 +339,7 @@ function strip(track, shape, colorAt, { vScale = 0, heightAt, material }) {
     const col = [];
     const uv = [];
     for (let i = from; i < Math.min(n, from + SECTION); i++) {
+      if (track.closed === false && i === n - 1) break; // a side route does not join up with itself
       const a = track.samples[i];
       const b = track.samples[(i + 1) % n];
       const ya = heightAt(a.at);
@@ -426,7 +435,8 @@ export function buildSky(biome) {
 export function buildWorld(track, props, biomeName = 'meadow') {
   const biome = BIOMES[biomeName] || BIOMES.meadow;
   const world = new THREE.Group();
-  const near = roadIndex(track);
+  const parts = track.branches.map((b) => ({ b, kind: branchKinds(track, b) }));
+  const near = roadIndex(track, parts);
   const heightAt = roadHeight(track);
   const xs = track.samples.map((p) => p.x);
   const zs = track.samples.map((p) => p.z);
@@ -436,12 +446,14 @@ export function buildWorld(track, props, biomeName = 'meadow') {
 
   cullList = [];
   const holes = track.canyons;
-  world.add(buildGround(box, biome, holes));
-  for (const c of holes) world.add(buildCanyon(c));
+  world.add(buildGround(box, biome, holes, mineCuts(track, parts)));
+  for (const c of holes) world.add(buildCanyon(c, parts));
+  for (const m of track.mountains) world.add(buildMountain(track, m, biome, parts));
   for (const b of track.bridges) world.add(buildBridge(track, b, holes[b.canyon]));
   for (const at of track.arches) world.add(buildArch(track, at));
-  buildRoad(world, track, biome, heightAt);
-  buildBarriers(world, track, near, heightAt);
+  buildRoad(world, track, biome, heightAt, parts);
+  buildBarriers(world, track, near, heightAt, branchBarrierSpots(parts, near));
+  for (const part of parts) buildBranch(world, track, part, biome);
   for (const r of track.ramps) {
     if (['kicker', 'ramp', 'mega', 'curve'].includes(r.type)) world.add(buildRamp(track, r));
     if (r.type === 'canyon') {
@@ -455,7 +467,7 @@ export function buildWorld(track, props, biomeName = 'meadow') {
   for (const at of track.loops) world.add(buildLoop(track, at));
   world.add(buildStartGate(track, props));
   world.add(buildFar(center, radius, biome));
-  const scenery = batchProps(props, scatter(track, near, box, biome, holes));
+  const scenery = batchProps(props, scatter(track, near, box, biome, holes, parts));
   if (scenery) world.add(scenery);
   // Called every few frames with the kart's position. Canyon floors cannot be seen from away
   // from the rim, so their props are hidden unless the kart is close to that canyon.
@@ -506,7 +518,7 @@ export function buildWorld(track, props, biomeName = 'meadow') {
   return world;
 }
 
-function buildGround(box, biome, holes) {
+function buildGround(box, biome, holes, cuts = []) {
   const wide = box.right - box.left + 1400;
   const deep = box.front - box.back + 1400;
   const segs = 96;
@@ -533,10 +545,11 @@ function buildGround(box, biome, holes) {
     speckle(g, s, ['#d8d8d8', '#ffffff', '#e8e8e8', '#c4c4c4'], 1600, 2.2);
   }, [wide / 9, deep / 9]);
   const material = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.95 });
-  if (holes.length) {
-    // Cut the canyons out of the ground with a mask: white where there is no ground.
-    // Drawn a little narrower than the canyon, so the ground's edge hangs over the top of the walls.
-    const all = holes.flatMap((c) => c.samples);
+  if (holes.length || cuts.length) {
+    // Cut the canyons (and the open trenches down to the mine) out of the ground with a mask:
+    // white where there is no ground. Drawn a little narrower than the canyon, so the ground's
+    // edge hangs over the top of the walls.
+    const all = [...holes.flatMap((c) => c.samples), ...cuts.flat()];
     const pad = 80;
     const x0 = Math.min(...all.map((p) => p.x)) - pad;
     const z0 = Math.min(...all.map((p) => p.z)) - pad;
@@ -551,10 +564,25 @@ function buildGround(box, biome, holes) {
     g.fillStyle = '#000';
     g.fillRect(0, 0, W, H);
     g.fillStyle = '#fff';
-    for (const p of all) {
+    for (const p of holes.flatMap((c) => c.samples)) {
       g.beginPath();
       g.ellipse(((p.x - x0) / sx) * W, ((p.z - z0) / sz) * H, ((p.hw - 1.2) / sx) * W, ((p.hw - 1.2) / sz) * H, 0, 0, Math.PI * 2);
       g.fill();
+    }
+    // Trenches: one smooth ribbon each, as wide as the top of the trench at each spot.
+    const px = (x) => ((x - x0) / sx) * W;
+    const pz = (z) => ((z - z0) / sz) * H;
+    for (const run of cuts) {
+      for (let i = 1; i < run.length; i++) {
+        const [a, b] = [run[i - 1], run[i]];
+        g.beginPath();
+        g.moveTo(px(a.x + a.rx * a.hw), pz(a.z + a.rz * a.hw));
+        g.lineTo(px(b.x + b.rx * b.hw), pz(b.z + b.rz * b.hw));
+        g.lineTo(px(b.x - b.rx * b.hw), pz(b.z - b.rz * b.hw));
+        g.lineTo(px(a.x - a.rx * a.hw), pz(a.z - a.rz * a.hw));
+        g.closePath();
+        g.fill();
+      }
     }
     const mask = new THREE.CanvasTexture(canvas);
     mask.generateMipmaps = false;
@@ -579,7 +607,7 @@ function buildGround(box, biome, holes) {
   return ground;
 }
 
-function buildRoad(world, track, biome, heightAt) {
+function buildRoad(world, track, biome, heightAt, branchParts = []) {
   const parts = new THREE.Group(); // every strip, merged into a few meshes per section at the end
   const asphalt = canvasTexture(256, (g, s) => {
     g.fillStyle = '#ffffff';
@@ -608,7 +636,12 @@ function buildRoad(world, track, biome, heightAt) {
     const kerb = s < 0
       ? [[-(ROAD + 0.9), 0.04], [-(ROAD + 0.75), 0.16], [-(ROAD + 0.15), 0.16], [-ROAD, 0.04]]
       : [[ROAD, 0.04], [ROAD + 0.15, 0.16], [ROAD + 0.75, 0.16], [ROAD + 0.9, 0.04]];
-    parts.add(strip(track, lift(kerb), (i) => (i % 6 < 3 ? '#ff2848' : '#ffffff'), { heightAt, material: paint }));
+    // No kerb across the mouth of a side route: you drive straight on to it there.
+    const mouth = track.samples.map((p) => branchParts.some(({ b }) => {
+      const n = b.nearest(p.x + p.rx * s * (ROAD + 0.45), p.z + p.rz * s * (ROAD + 0.45));
+      return (n.at < 150 || n.at > b.length - 150) && n.dist < b.widthAt(n.at).wall;
+    }));
+    parts.add(strip(track, lift(kerb), (i) => (mouth[i] ? null : i % 6 < 3 ? '#ff2848' : '#ffffff'), { heightAt, material: paint }));
     // Where the road is raised up, it needs ground on each side and a rocky bank down to the floor.
     const shoulder = s < 0 ? [[-(WALL + 1.2), 0.02], [-(ROAD + 0.9), 0.02]] : [[ROAD + 0.9, 0.02], [WALL + 1.2, 0.02]];
     parts.add(strip(track, lift(shoulder), (i, k, h) => (h > 0.05 ? biome.shoulder : null), { heightAt, material: paint }));
@@ -639,6 +672,12 @@ function buildRoad(world, track, biome, heightAt) {
     world.add(endFace(track, r.at + r.length - 0.6, h, '#b85d40', 0));
     // Chevrons warning that the edge is coming
     world.add(stripeBoard(track, r.at + r.length - 3, h + 0.2));
+  }
+
+  // Chevrons before the edge of a gap you jump.
+  for (let i = 1; i < track.samples.length; i++) {
+    const p = track.samples[i];
+    if (track.gapAt(p.at) && !track.gapAt(track.samples[i - 1].at)) world.add(stripeBoard(track, p.at - 4, track.groundAt(p.at - 4) + 0.2));
   }
 
   // Start line
@@ -708,8 +747,8 @@ function chevrons(a, b) {
 }
 
 // Padded barrier blocks along both sides, except where another piece of road is in the way.
-function buildBarriers(world, track, near, heightAt) {
-  const spots = [];
+function buildBarriers(world, track, near, heightAt, extra = []) {
+  const spots = [...extra];
   const n = track.samples.length;
   for (let i = 0; i < n; i += 2) {
     const p = track.samples[i];
@@ -973,7 +1012,26 @@ function buildFar(center, radius, biome) {
 }
 
 // Where the props go: a few close to the road, most further out, never on it.
-function scatter(track, near, box, biome, holes) {
+function scatter(track, near, box, biome, holes, parts = []) {
+  // Down on a canyon floor the mine road runs through: keep props off it.
+  const sunk = parts.flatMap(({ b }) => b.samples.filter((p) => b.groundAt(p.at) < -5).map((p) => [p.x, p.z, b.wall + 4]));
+  const onMineRoad = (x, z) => sunk.some(([px, pz, r]) => (px - x) ** 2 + (pz - z) ** 2 < r * r);
+  const edgeRocks = [];
+  const rocky = random(31);
+  for (const { b, kind } of parts) {
+    b.samples.forEach((p, i) => {
+      const y = b.groundAt(p.at);
+      if (kind[i] !== 'open' || y > -5 || i % 4) return;
+      const w = b.widthAt(p.at).wall;
+      for (const s of [-1, 1]) {
+        const out = w + 1.2 + rocky() * 2.5;
+        edgeRocks.push({
+          name: 'rock', variant: Math.floor(rocky() * 5), x: p.x + p.rx * s * out, y: y - 0.2, z: p.z + p.rz * s * out,
+          floor: holes.findIndex((c) => c.inside(p.x, p.z)), turn: rocky() * 6.3, scale: 1.3 + rocky() * 1.4, tint: 1, // sandy, like the canyon
+        });
+      }
+    });
+  }
   const weights = Object.entries(biome.props);
   const total = weights.reduce((s, [, w]) => s + w, 0);
   const pick = (r) => {
@@ -982,14 +1040,18 @@ function scatter(track, near, box, biome, holes) {
     return weights[0][0];
   };
   const rnd = random(7);
-  const items = [];
+  const items = [...edgeRocks]; // boulders along both sides of a route across a canyon floor, to show the way
   const add = (x, z, name) => {
     const tall = TALL.has(name);
     if (inCanyon(holes, x, z, tall ? 6 : 2)) return;
+    // On a mountain: only up on the flat top, never on its sides.
+    const y = track.mountainAt(x, z);
+    const mesa = track.mountains.find((m) => !m.hill && Math.hypot(x - m.x, z - m.z) < m.foot + 60);
+    if (mesa && y > 0.2 && y < mesa.height - 0.6) return;
     const d = near(x, z, 60);
     if (d < WALL + (tall ? 6 : 2.5)) return;
     items.push({
-      name, variant: Math.floor(rnd() * 5), x, y: 0, z, turn: rnd() * Math.PI * 2,
+      name, variant: Math.floor(rnd() * 5), x, y, z, turn: rnd() * Math.PI * 2,
       scale: (name === 'flowers' ? 1.4 : 1) * (0.75 + rnd() * 0.6), stretch: 0.9 + rnd() * 0.25, tint: Math.floor(rnd() * 12),
     });
   };
@@ -1025,6 +1087,7 @@ function scatter(track, near, box, biome, holes) {
       const room = p.hw - Math.min(p.hw * 0.35, 18) - 3;
       const u = (rnd() < 0.5 ? -1 : 1) * (9 + rnd() * Math.max(0, room - 9));
       if (room < 10) continue;
+      if (onMineRoad(p.x - p.tz * u, p.z + p.tx * u)) continue;
       items.push({
         name: rnd() < 0.55 ? 'tree_palm' : rnd() < 0.6 ? 'rock' : 'bush', variant: Math.floor(rnd() * 5),
         x: p.x - p.tz * u, y: -c.depth, z: p.z + p.tx * u, floor,
@@ -1036,8 +1099,14 @@ function scatter(track, near, box, biome, holes) {
 }
 
 // A canyon: layered rock walls all the way round, a sunny floor and a winding river.
-function buildCanyon(c) {
+function buildCanyon(c, parts = []) {
   const group = new THREE.Group();
+  // Where a mine tunnel comes out through the canyon wall, leave a hole in the wall for it.
+  const mines = parts.filter(({ b }) => b.samples.some((p) => b.groundAt(p.at) < -5)).map(({ b }) => b);
+  const throughMine = (x, y, z) => mines.some((b) => {
+    const n = b.nearest(x, z);
+    return n.dist < b.wall + 0.8 && y < b.groundAt(n.at) + TUNNEL_HEIGHT + 0.5;
+  });
   const layers = (c.water ? ['#7a5a3a', '#5e8a34', '#8d6b45', '#6f9a3c', '#6b4a2e', '#7fa344']
     : ['#e2573b', '#f0763f', '#ffb15a', '#c94a4a', '#ff8f4a', '#d9603f']).map((h) => new THREE.Color(h));
   const S = c.samples;
@@ -1084,8 +1153,13 @@ function buildCanyon(c) {
     const A = grid[i];
     const B = grid[(i + 1) % grid.length];
     for (let k = 0; k < DOWN; k++) {
-      pos.push(...A[k][0], ...B[k][0], ...A[k + 1][0], ...B[k][0], ...B[k + 1][0], ...A[k + 1][0]);
-      col.push(...A[k][1], ...B[k][1], ...A[k + 1][1], ...B[k][1], ...B[k + 1][1], ...A[k + 1][1]);
+      for (const tri of [[A[k], B[k], A[k + 1]], [B[k], B[k + 1], A[k + 1]]]) {
+        const cx = (tri[0][0][0] + tri[1][0][0] + tri[2][0][0]) / 3;
+        const cy = (tri[0][0][1] + tri[1][0][1] + tri[2][0][1]) / 3;
+        const cz = (tri[0][0][2] + tri[1][0][2] + tri[2][0][2]) / 3;
+        if (mines.length && throughMine(cx, cy, cz)) continue;
+        for (const v of tri) { pos.push(...v[0]); col.push(...v[1]); }
+      }
     }
   }
   const geo = new THREE.BufferGeometry();
@@ -1173,7 +1247,7 @@ function buildArch(track, at) {
 }
 
 // A steel arch bridge where the road crosses a canyon on the level.
-function buildBridge(track, b, c) {
+function buildBridge(track, b, c, half = WALL + 0.6) {
   const group = new THREE.Group();
   const red = new THREE.MeshStandardMaterial({ color: '#ff2d55', roughness: 0.35, metalness: 0.3 });
   const deckMat = new THREE.MeshStandardMaterial({ color: '#5a4a5e', roughness: 0.8 });
@@ -1185,7 +1259,6 @@ function buildBridge(track, b, c) {
   const steps = Math.ceil(span / 3);
   const v = [];
   const idx = [];
-  const half = WALL + 0.6;
   for (let i = 0; i <= steps; i++) {
     const p = track.pointAt(from + (span * i) / steps);
     for (const [side, y] of [[-half, -0.02], [half, -0.02], [half, -2.2], [-half, -2.2]]) v.push(p.x + p.rx * side, y, p.z + p.rz * side);
@@ -1246,15 +1319,18 @@ function buildPads(track, heightAt) {
   strip.color.set('#b8f4ff');
   const dummy = new THREE.Object3D();
   const group = new THREE.Group();
-  for (const [pads, mat] of [[track.pads.filter((p) => !p.strip), material], [track.pads.filter((p) => p.strip), strip]]) {
+  const on = (path, height) => (pad) => ({ ...pad, path, height });
+  const single = [...track.pads.filter((p) => !p.strip).map(on(track, heightAt)),
+    ...track.branches.flatMap((b) => b.pads.map(on(b, b.groundAt)))];
+  for (const [pads, mat] of [[single, material], [track.pads.filter((p) => p.strip).map(on(track, heightAt)), strip]]) {
     if (!pads.length) continue;
     const pieces = pads.map((pad) => {
-      const p = track.pointAt(pad.at + PAD.length / 2);
-      const h = heightAt(pad.at);
+      const p = pad.path.pointAt(pad.at + PAD.length / 2);
+      const h = pad.height(pad.at);
       dummy.rotation.set(-Math.PI / 2, 0, Math.atan2(p.tx, p.tz) + Math.PI);
       dummy.position.set(p.x + p.rx * pad.side, (Number.isNaN(h) ? 0 : h) + 0.06, p.z + p.rz * pad.side);
       dummy.updateMatrix();
-      return new THREE.PlaneGeometry(PAD.half * 2, PAD.length).applyMatrix4(dummy.matrix);
+      return new THREE.PlaneGeometry((pad.half ?? PAD.half) * 2, PAD.length).applyMatrix4(dummy.matrix);
     });
     const m = new THREE.Mesh(mergeGeometries(pieces), mat);
     m.receiveShadow = true;
@@ -1263,4 +1339,276 @@ function buildPads(track, heightAt) {
   }
   group.userData.texture = tex;
   return group;
+}
+
+// --- Side routes ---
+
+// What each stretch of a side route is: 'open' (on the surface, or on a canyon floor),
+// 'cut' (an open trench down into the rock) or 'tunnel' (rock overhead).
+function branchKinds(track, b) {
+  return b.samples.map((p) => {
+    const deep = track.rockAt(p.x, p.z) - b.groundAt(p.at);
+    return deep < 1 ? 'open' : deep < TUNNEL_HEIGHT ? 'cut' : 'tunnel';
+  });
+}
+
+// How far a trench wall leans out at the top: none where the road has only just dipped, so
+// the trench opens up gently as the road goes down.
+const trenchLean = (depth) => Math.min(3, depth * 0.4);
+const inTrench = (track, b, p, kind) => kind !== 'tunnel' && track.rockAt(p.x, p.z) - b.groundAt(p.at) > 0.04;
+
+// Holes in the ground over the trenches: runs of [{ x, z, rx, rz, hw }], hw the half width at the top.
+function mineCuts(track, parts) {
+  const runs = [];
+  for (const { b, kind } of parts) {
+    let run = null;
+    b.samples.forEach((p, i) => {
+      const deep = track.rockAt(p.x, p.z) - b.groundAt(p.at);
+      if (inTrench(track, b, p, kind[i]) && track.rockAt(p.x, p.z) > -0.5 && b.groundAt(p.at) < -0.05) {
+        if (!run) runs.push(run = []);
+        run.push({ x: p.x, z: p.z, rx: p.rx, rz: p.rz, hw: b.widthAt(p.at).wall + trenchLean(deep) - 0.15 });
+      } else run = null;
+    });
+  }
+  return runs;
+}
+
+// Barrier blocks along the side routes where they are out in the open.
+function branchBarrierSpots(parts, near) {
+  const spots = [];
+  parts.forEach(({ b, kind }, k) => {
+    for (let i = 0; i < b.samples.length; i += 2) {
+      if (kind[i] !== 'open' || b.groundAt(b.samples[i].at) < -5) continue; // boulders down on a canyon floor instead
+      const p = b.samples[i];
+      const { wall } = b.widthAt(p.at);
+      for (const s of [-1, 1]) {
+        const x = p.x + p.rx * s * (wall + 0.6);
+        const z = p.z + p.rz * s * (wall + 0.6);
+        if (near(x, z, 32) > WALL) spots.push([x, b.groundAt(p.at), z, Math.atan2(p.tx, p.tz), 100000 * (k + 1) + i]);
+      }
+    }
+  });
+  return spots;
+}
+
+function buildBranch(world, track, { b, kind }, biome) {
+  const dirt = b.surface === 'dirt';
+  const parts = new THREE.Group();
+  const height = (at) => b.groundAt(at);
+  const width = (p) => b.widthAt(p.at);
+  const roadTex = canvasTexture(256, (g, s) => {
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, s, s);
+    speckle(g, s, dirt ? ['#c9b39a', '#e8d8c4', '#a88f74', '#f2e6d6'] : ['#cfcfd8', '#f4f4ff', '#bdbdc8'], dirt ? 5200 : 2400, dirt ? 1.3 : 1.4);
+  });
+  if (dirt) roadTex.repeat.set(4, 1); // fine grit, not big blotches
+  const roadMat = new THREE.MeshStandardMaterial({ map: roadTex, vertexColors: true, roughness: dirt ? 1 : 0.82 });
+  // Lantern light: keeps dirt and rock warm brown in the shade instead of going sky blue.
+  const warm = (m, k) => Object.assign(m, { emissive: new THREE.Color('#5a3418'), emissiveIntensity: k });
+  if (dirt) warm(roadMat, 0.55);
+  const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 });
+  const rock = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true });
+  warm(rock, 0.35);
+  const at = (f) => (p, h) => f(width(p), h, p);
+  // Where the route still lies on the main road, leave that part to the main road, so it stays
+  // asphalt until the two roads split. [a, b] across the route is trimmed to stay off it.
+  const MAIN = ROAD + 0.9;
+  const offMain = new Map(b.samples.map((p) => {
+    const m = track.nearest(p.x, p.z);
+    return [p, (m.x - p.x) * p.rx + (m.z - p.z) * p.rz]; // where the main road's middle is, across this route
+  }));
+  const clip = (p, a, c) => {
+    const d = offMain.get(p);
+    if (d === undefined || Math.abs(d) > Math.max(Math.abs(a), Math.abs(c)) + MAIN) return [a, c];
+    if (d >= 0) { const hi = Math.min(c, d - MAIN); return [Math.min(a, hi), hi]; }
+    const lo = Math.max(a, d + MAIN);
+    return [lo, Math.max(c, lo)];
+  };
+  const band = (lo, hi, y) => (w, h, p) => { const [a, c] = clip(p, lo(w), hi(w)); return [[a, h + y], [c, h + y]]; };
+
+  if (dirt) {
+    // A dirt track. Down on a canyon floor there is no track at all: you drive on the floor
+    // itself, through the stream, between boulders (see scatter).
+    const floorRun = (i) => kind[i] === 'open' && b.groundAt(b.samples[i].at) < -5;
+    parts.add(strip(b, at(band((w) => -w.wall, (w) => w.wall, 0.03)), (i) => (floorRun(i) ? null : '#b08055'), { vScale: 5, heightAt: height, material: roadMat }));
+  } else {
+    parts.add(strip(b, at(band((w) => -w.road, (w) => w.road, 0.03)), () => biome.road, { vScale: 14, heightAt: height, material: roadMat }));
+    parts.add(strip(b, at(band(() => -0.22, () => 0.22, 0.05)), (i) => (i % 12 < 6 ? '#ffffff' : null), { heightAt: height, material: paint }));
+    for (const s of [-1, 1]) {
+      const lane = (a, c, y) => band((w) => Math.min(s * (w.road - a), s * (w.road - c)), (w) => Math.max(s * (w.road - a), s * (w.road - c)), y);
+      parts.add(strip(b, at(lane(0.55, 0.3, 0.05)), () => '#ffffff', { heightAt: height, material: paint }));
+      parts.add(strip(b, at(lane(-0.9, 0, 0.1)), (i) => (i % 6 < 3 ? '#ff2848' : '#ffffff'), { heightAt: height, material: paint }));
+      // The strip of ground between the kerb and the barriers.
+      parts.add(strip(b, at((w, h, p) => {
+        const [a, c] = clip(p, ...(s < 0 ? [-(w.wall + 1.2), -(w.road + 0.9)] : [w.road + 0.9, w.wall + 1.2]));
+        return [[a, h + 0.02], [c, h + 0.02]];
+      }), () => biome.shoulder, { heightAt: height, material: paint }));
+    }
+  }
+
+  // Trench walls: from the road up to the top of the rock, leaning out a little.
+  const layers = ['#9b5a3c', '#b8693f', '#8a4e36', '#c47a4a', '#a3603f'];
+  for (const s of [-1, 1]) {
+    parts.add(strip(b, (p, h) => {
+      const w = width(p).wall;
+      const top = track.rockAt(p.x, p.z) + 0.05;
+      const out = w + trenchLean(top - h);
+      return s < 0 ? [[-out, top], [-w, h]] : [[w, h], [out, top]];
+    }, (i) => (inTrench(track, b, b.samples[i], kind[i]) ? layers[Math.floor(i / 7) % layers.length] : null), { heightAt: height, material: rock }));
+  }
+  // Tunnels: walls and a rounded roof, dark inside.
+  const H = TUNNEL_HEIGHT;
+  parts.add(strip(b, at((w, h) => [[-w.wall, h], [-w.wall, h + H - 2.2], [-w.wall + 2.2, h + H], [w.wall - 2.2, h + H], [w.wall, h + H - 2.2], [w.wall, h]]),
+    (i, k) => (kind[i] === 'tunnel' ? ['#5a3d2b', '#3d2a1f', '#2e2018', '#3d2a1f', '#5a3d2b'][k] : null), { heightAt: height, material: rock }));
+
+  const merged = new Map();
+  parts.traverse((o) => {
+    if (!o.isMesh) return;
+    const key = `${o.material.uuid}/${o.userData.section}`;
+    if (!merged.has(key)) merged.set(key, { material: o.material, pieces: [] });
+    merged.get(key).pieces.push(o.geometry);
+  });
+  for (const { material, pieces } of merged.values()) {
+    const mesh = new THREE.Mesh(mergeGeometries(pieces), material);
+    pieces.forEach((g) => g.dispose());
+    mesh.receiveShadow = true;
+    mesh.castShadow = material === rock;
+    world.add(farAway(mesh, 0, ROAD_REACH, false));
+  }
+
+  // A bridge deck and arches wherever the route crosses a canyon on the level.
+  for (const c of track.canyons) {
+    let from = null;
+    b.samples.forEach((p, i) => {
+      const over = kind[i] === 'open' && c.inside(p.x, p.z) && b.groundAt(p.at) > -5;
+      if (over && from === null) from = p.at;
+      if ((!over || i === b.samples.length - 1) && from !== null) {
+        world.add(buildBridge(b, { from, to: p.at }, c, b.wall + 0.6));
+        from = null;
+      }
+    });
+  }
+
+  // Timber frames holding up the trench and tunnel, lanterns, and a rock face over each tunnel mouth.
+  const frames = [];
+  const lamps = [];
+  const faces = [];
+  let lastFrame = -Infinity;
+  b.samples.forEach((p, i) => {
+    if (kind[i] === 'open') return;
+    const h = b.groundAt(p.at);
+    const mouth = i > 0 && i < b.samples.length - 1 && (kind[i - 1] === 'tunnel') !== (kind[i] === 'tunnel');
+    if (mouth) faces.push({ p, h });
+    if (kind[i] !== 'tunnel' && !mouth) return;
+    if (!mouth && p.at - lastFrame < 11) return;
+    lastFrame = p.at;
+    frames.push({ p, h, w: width(p).wall, mouth });
+    if (frames.length % 2 === 0) lamps.push({ p, h, w: width(p).wall });
+  });
+  const wood = new THREE.MeshStandardMaterial({ color: '#8a5a32', roughness: 0.9 });
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const beams = new THREE.InstancedMesh(box, wood, frames.length * 3);
+  const dummy = new THREE.Object3D();
+  frames.forEach(({ p, h, w, mouth }, k) => {
+    const turn = Math.atan2(p.tx, p.tz);
+    const thick = mouth ? 1.4 : 0.7;
+    for (const s of [-1, 1]) {
+      dummy.position.set(p.x + p.rx * s * (w - 0.5), h + (H - 0.6) / 2, p.z + p.rz * s * (w - 0.5));
+      dummy.rotation.set(0, turn, 0);
+      dummy.scale.set(thick, H - 0.6, thick);
+      dummy.updateMatrix();
+      beams.setMatrixAt(k * 3 + (s < 0 ? 0 : 1), dummy.matrix);
+    }
+    dummy.position.set(p.x, h + H - 0.9, p.z);
+    dummy.scale.set((w + 0.2) * 2, thick, thick);
+    dummy.updateMatrix();
+    beams.setMatrixAt(k * 3 + 2, dummy.matrix);
+  });
+  beams.castShadow = beams.receiveShadow = true;
+  if (frames.length) world.add(beams);
+
+  const glowMat = new THREE.MeshStandardMaterial({ color: '#ffd27a', emissive: '#ffb347', emissiveIntensity: 2.4 });
+  const glow = new THREE.InstancedMesh(new THREE.SphereGeometry(0.35, 10, 8), glowMat, lamps.length * 2);
+  lamps.forEach(({ p, h, w }, k) => {
+    for (const s of [-1, 1]) {
+      dummy.position.set(p.x + p.rx * s * (w - 1.2), h + H - 2.4, p.z + p.rz * s * (w - 1.2));
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1.3, 1);
+      dummy.updateMatrix();
+      glow.setMatrixAt(k * 2 + (s < 0 ? 0 : 1), dummy.matrix);
+    }
+  });
+  if (lamps.length) world.add(glow);
+
+  // Rock over a tunnel mouth, from the roof up to the top of the rock.
+  const faceMat = new THREE.MeshStandardMaterial({ color: '#9b5a3c', roughness: 0.95, side: THREE.DoubleSide });
+  for (const { p, h } of faces) {
+    if (track.canyons.some((c) => c.inside(p.x, p.z, 6))) continue; // the canyon wall itself is the rock there
+    const top = track.rockAt(p.x, p.z);
+    const tall = top - (h + H);
+    if (tall < 0.3) continue;
+    const w = width(p).wall;
+    const face = new THREE.Mesh(new THREE.PlaneGeometry((w + trenchLean(top - h)) * 2, tall), faceMat);
+    face.position.set(p.x, h + H + tall / 2, p.z);
+    face.rotation.y = Math.atan2(p.tx, p.tz);
+    face.castShadow = face.receiveShadow = true;
+    world.add(face);
+  }
+}
+
+// A mesa: a height grid over its footprint, layered rock on the sides and a sandy top.
+// Holes are left where the mine goes in, and the road's ledges are already cut by mountainAt.
+function buildMountain(track, m, biome, parts) {
+  const STEP = 3;
+  const R = m.foot + Math.max(0, ...m.bulge.map(([, more]) => more)) + 15;
+  const n = Math.ceil((R * 2) / STEP);
+  const x0 = m.x - R;
+  const z0 = m.z - R;
+  const hs = new Float32Array((n + 1) * (n + 1));
+  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) hs[j * (n + 1) + i] = track.mountainAt(x0 + i * STEP, z0 + j * STEP);
+  const mines = parts.filter(({ b }) => b.samples.some((p) => b.groundAt(p.at) < -5)).map(({ b }) => b);
+  const cutForMine = (x, y, z) => mines.some((b) => {
+    const q = b.nearest(x, z);
+    const g = b.groundAt(q.at);
+    return q.dist < b.widthAt(q.at).wall + trenchLean(Math.max(0, y - g)) + 0.5 && y < g + TUNNEL_HEIGHT + 0.6 && q.at > 1 && q.at < b.length - 1;
+  });
+  const layers = ['#e2573b', '#f0763f', '#ffb15a', '#c94a4a', '#ff8f4a', '#d9603f'].map((h) => new THREE.Color(h));
+  const topColor = new THREE.Color(biome.grass[1]);
+  const ground = [0, 1, 2].map((k) => new THREE.Color(biome.grass[[0, 1, 2][k]])); // same patches as the ground
+  const pos = [];
+  const col = [];
+  const c = new THREE.Color();
+  const vert = (i, j) => {
+    const h = hs[j * (n + 1) + i];
+    const x = x0 + i * STEP + (valueNoise(i * 0.7, j * 0.7) - 0.5) * (h > 0.5 && h < m.height - 0.5 ? 1.6 : 0);
+    const z = z0 + j * STEP + (valueNoise(j * 0.7 + 5, i * 0.7) - 0.5) * (h > 0.5 && h < m.height - 0.5 ? 1.6 : 0);
+    return [x, h, z];
+  };
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const a = vert(i, j);
+      const b = vert(i + 1, j);
+      const d = vert(i, j + 1);
+      const e = vert(i + 1, j + 1);
+      for (const tri of [[a, d, b], [b, d, e]]) {
+        if (tri.every((v) => v[1] < 0.05)) continue; // flat ground: the ground plane is there
+        const cx = (tri[0][0] + tri[1][0] + tri[2][0]) / 3;
+        const cy = (tri[0][1] + tri[1][1] + tri[2][1]) / 3;
+        const cz = (tri[0][2] + tri[1][2] + tri[2][2]) / 3;
+        if (mines.length && cutForMine(cx, cy, cz)) continue;
+        const flatTop = tri.every((v) => v[1] > m.height - 0.4);
+        if (m.hill) c.copy(ground[0]).lerp(ground[2], valueNoise(cx / 90, cz / 90)).lerp(ground[1], valueNoise(cx / 37 + 9, cz / 37) * 0.6);
+        else if (flatTop) c.copy(topColor);
+        else c.copy(layers[Math.floor(cy / 3.2 + valueNoise(cx / 40, cz / 40) * 1.5) % layers.length]);
+        for (const v of tri) { pos.push(...v); col.push(c.r, c.g, c.b); }
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: !m.hill, roughness: 0.95, side: THREE.DoubleSide }));
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
 }

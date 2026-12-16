@@ -236,7 +236,7 @@ function frame(now) {
     grounded: kart.grounded, gliding: kart.gliding, looping: !!kart.loop,
     nearLoop: !!kart.loop || loopAhead(45),
     crashing: !!kart.crash, wrecked: !!kart.crash?.landed, snapCamera,
-    onGrass: kart.onGrass, finished: !!finished, fx,
+    onGrass: kart.onGrass || kart.onDirt, branch: kart.branch, finished: !!finished, fx,
   }, T, dt);
   snapCamera = false;
   fx = {};
