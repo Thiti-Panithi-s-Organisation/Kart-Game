@@ -216,7 +216,7 @@ function drawScreenHud(h, r, place, everyoneDone) {
   else if (canyonAhead(kart)) big = 'Faster!';
   h.big.textContent = big;
   h.small.textContent = finished
-    ? (everyoneDone ? `${time(finished)}. Press Start or R to race again, or M to change players, drivers and maps` : `${time(finished)}. Waiting for the others…`)
+    ? (everyoneDone ? `${time(finished)}. Press Start or R to race again, or M to change drivers and maps` : `${time(finished)}. Waiting for the others…`)
     : kart.crash ? (kart.crash.floor ? 'Into the canyon! Hit the ramp faster, or glide further.' : 'Too slow for the loop!') : '';
 }
 
@@ -312,7 +312,7 @@ function frame(now) {
       onGrass: kart.onGrass || kart.onDirt, branch: kart.branch, finished: !!r.finished,
     };
   });
-  const follow = locals.map((r) => ({ id: r.id, nearLoop: !!r.kart.loop || loopAhead(45, r.kart), snapCamera: r.snapCamera }));
+  const follow = locals.map((r) => ({ id: r.id, snapCamera: r.snapCamera }));
   scene.render(dt, shown, follow);
   for (const r of racers) {
     r.snapCamera = false;

@@ -60,7 +60,8 @@ flat on a canvas, for the minimap and player tags.
 
 ## Before a race
 
-1. **How many players?** Pick 1 to 4 with the stick or arrows and press Go. With more than one,
+0. **Title screen.** The game opens on its name and its drivers; press A, Enter or Start.
+1. **How many players?** Players are only chosen here, at the start. Pick 1 to 4 with the stick or arrows and press Go. With more than one,
    each player takes their controls in turn: Go (A) on a controller, **Space** for the left of the
    keyboard (WASD, Space hops, Q drifts, E uses a power-up) or **Right Shift** for the right (the
    arrows, Right Shift hops and drifts, / uses a power-up). Alone, you drive with anything.
@@ -79,7 +80,8 @@ flat on a canvas, for the minimap and player tags.
 Each player gets their own part of the screen, camera and numbers (name, lap, time, place, speed,
 power-up). Two players sit side by side; three or four get a quarter each. The minimap shows every
 racer's face, ringed in their player colour. The race ends when everyone here has finished; Start
-or R races again, and M goes back to the players screen.
+or R races again, and M goes back to the drivers (same players). To change the number of
+players, go back from the drivers to the title screen and start again.
 
 Every kart throws its own sparks, dust and skid marks. More screens mean more to draw, so far
 scenery thins out sooner; press G for Low graphics on a slower computer.

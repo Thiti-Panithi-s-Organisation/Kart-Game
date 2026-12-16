@@ -1,4 +1,5 @@
 // The screens before the map vote, in order:
+//   0. Title: the game's name and its drivers. Go (or Start) to play.
 //   1. Players: how many are playing, and everyone takes a controller or half the keyboard.
 //   2. Drivers: one panel per player, each driven by that player's own controls.
 //   3. Vehicles: the same, for the vehicle, its paint and the parts, with the stats.
@@ -6,6 +7,8 @@
 // On a panel the stick (or left and right) changes the row's choice, Go moves down a row and
 // after the last row says Ready, and Brake goes back up (or takes Ready back). When everyone is
 // ready the next screen opens. Player 1's Brake on the top row goes back a screen.
+// Players are only chosen at the start: after a race the menu opens on the drivers, and going back
+// from there leads to the title screen, which starts again from the beginning.
 
 import { createShowroom } from './racer.js';
 import { PARTS, STATS, totals, statBar, ids } from './garage.js';
@@ -14,6 +17,7 @@ import { readInput, startClaiming, claimPressed, describeSeat } from './input.js
 import { MAX_PLAYERS, PLAYER_COLORS, lookOf } from './players.js';
 import { ROSTER, CUSTOM, CUSTOM_ID, characterById, say } from './roster.js';
 import { colorHex } from './character.js';
+import { drawFace } from './face.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -44,7 +48,7 @@ const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
 
 // players: from players.js. onDone() when every vehicle is ready.
 export function createSelect(players, onDone) {
-  let stage = 'players'; // 'players', 'driver' or 'vehicle'
+  let stage = 'title'; // 'title', 'players', 'driver' or 'vehicle'
   let claiming = false; // seats are being taken on the players screen
   let count = players.count;
   let was = { go: true, steer: true, brake: true };
@@ -52,11 +56,58 @@ export function createSelect(players, onDone) {
   let seatedAt = 0; // when the last seat was taken: a moment to see it before moving on
   const showrooms = []; // one 3D preview per player, made when first needed and kept
 
+  const VIEWS = ['titleView', 'playersView', 'selectView'];
+  const showView = (id) => { for (const v of VIEWS) $(v).hidden = v !== id; };
+
+  // --- 0. Title ---
+
+  function showTitle() {
+    stage = 'title';
+    showView('titleView');
+    // Every driver's face in a row, each with a little bounce of their own.
+    const c = $('titleFaces');
+    const g = c.getContext('2d');
+    const ratio = Math.min(2, devicePixelRatio || 1);
+    c.width = c.clientWidth * ratio || 900;
+    c.height = c.clientHeight * ratio || 150;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    titleTime = 0;
+    drawTitle(0);
+  }
+  let titleTime = 0;
+  function drawTitle(dt) {
+    titleTime += dt;
+    const c = $('titleFaces');
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, c.width, c.height);
+    const n = ROSTER.length;
+    const size = Math.min(c.height * 0.55, (c.width / n) * 0.7);
+    ROSTER.forEach((who, i) => {
+      const x = (c.width / n) * (i + 0.5);
+      const hop = Math.max(0, Math.sin(titleTime * 3 + i * 0.9)) * size * 0.25;
+      drawFace(g, { ...who.look, name: who.name }, x, c.height * 0.6 - hop, size);
+    });
+  }
+
+  function start() {
+    claiming = false;
+    count = players.count;
+    showPlayers();
+  }
+  $('titleStart').onclick = () => { $('titleStart').blur(); start(); };
+
+  function updateTitle(input, dt) {
+    drawTitle(dt);
+    const now = { go: input.go > 0.5, steer: Math.abs(input.steer) > 0.5, brake: input.brake > 0.5 };
+    if ((now.go && !was.go) || input.restart) start();
+    was = now;
+  }
+
   // --- 1. Players ---
 
   function showPlayers() {
     stage = 'players';
-    for (const v of ['playersView', 'selectView']) $(v).hidden = v !== 'playersView';
+    showView('playersView');
     $('counts').replaceChildren(...Array.from({ length: MAX_PLAYERS }, (_, i) => {
       const b = Object.assign(document.createElement('button'), { className: 'count', textContent: i + 1 });
       b.setAttribute('aria-pressed', i + 1 === count);
@@ -116,6 +167,7 @@ export function createSelect(players, onDone) {
     } else {
       if (now.steer && !was.steer) { count = Math.max(1, Math.min(MAX_PLAYERS, count + Math.sign(input.steer))); showPlayers(); }
       if (now.go && !was.go) confirmCount();
+      else if (now.brake && !was.brake) showTitle();
     }
     was = now;
   }
@@ -124,7 +176,7 @@ export function createSelect(players, onDone) {
 
   function showPanels(which) {
     stage = which;
-    for (const v of ['playersView', 'selectView']) $(v).hidden = v !== 'selectView';
+    showView('selectView');
     $('selectTitle').textContent = which === 'driver' ? 'Choose your driver' : 'Choose your ride';
     $('selectView').dataset.players = players.count;
     const rows = which === 'driver' ? DRIVER_ROWS : VEHICLE_ROWS;
@@ -316,7 +368,7 @@ export function createSelect(players, onDone) {
 
   function back() {
     if (stage === 'vehicle') showPanels('driver');
-    else { claiming = false; showPlayers(); }
+    else { claiming = false; showTitle(); }
   }
 
   function updatePanels(dt) {
@@ -343,16 +395,18 @@ export function createSelect(players, onDone) {
   }
 
   return {
-    // Back to the first screen, or straight to the vehicles (from the map vote's Back button).
-    open(at = 'players') {
+    // at: 'title' (the game opening), 'driver' (after a race: same players) or 'vehicle' (the map
+    // vote's Back button).
+    open(at = 'title') {
       count = players.count;
       claiming = false;
       was = { go: true, steer: true, brake: true };
-      if (at === 'vehicle') showPanels('vehicle');
-      else showPlayers();
+      if (at === 'vehicle' || at === 'driver') showPanels(at);
+      else showTitle();
     },
     update(input, dt) {
-      if (stage === 'players') updatePlayers(input, dt);
+      if (stage === 'title') updateTitle(input, dt);
+      else if (stage === 'players') updatePlayers(input, dt);
       else updatePanels(dt);
     },
   };

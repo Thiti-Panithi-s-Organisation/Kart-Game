@@ -8,7 +8,7 @@ import { drawIcon, POWERS } from './powers.js';
 import { buildRacer, animateRacer, throwAway, loadKarts } from './racer.js';
 import { buildWorld, buildSky, loadProps, wind, SUN, BIOMES } from './world.js';
 import { createParticles, createSkids, createPost } from './effects.js';
-import { TUNNEL_HEIGHT } from './track.js';
+import { TUNNEL_HEIGHT, LOOP_RADIUS } from './track.js';
 
 const SPARKS = ['#fff4d6', '#3dff8a', '#ffd21f', '#ff3df0']; // dust, then boost levels 1 to 3
 const QUALITY_KEY = 'kart-graphics';
@@ -70,7 +70,8 @@ export function createScene() {
     heading: null,
     y: 0,
     pitch: 0, // follows the kart round a loop
-    close: 0, // 1 when the camera has moved in for a loop
+    away: null, // how far behind the kart the camera is
+    up: 3.6, // and how high above it
     look: new THREE.Vector3(),
     fallCamera: null, // stands beside the loop during a wipeout
     shake: 0,
@@ -255,7 +256,7 @@ export function createScene() {
   }
 
   // Moves a screen's camera after its kart. The camera turns a little later than the kart: that
-  // lag is what feels smooth. r: the kart's info, as for drawKart; f: { nearLoop, snapCamera }
+  // lag is what feels smooth. r: the kart's info, as for drawKart; f: { snapCamera }
   function aim(s, r, f, dt) {
     const { x, y, z, heading, pitch, speed } = r.view;
     const { T } = r;
@@ -272,16 +273,24 @@ export function createScene() {
     s.heading += (heading - s.heading) * (1 - Math.exp(-6 * dt));
     const sx = Math.sin(s.heading);
     const sz = Math.cos(s.heading);
-    // In a loop the camera rolls over with the kart, close in so it stays inside.
+    // In a loop the camera rolls over with the kart.
     if (r.looping) s.y = y;
     const wantPitch = r.looping ? pitch : 0;
     if (wantPitch < s.pitch - Math.PI || f.snapCamera) s.pitch -= Math.PI * 2 * Math.round((s.pitch - wantPitch) / (Math.PI * 2));
     s.pitch += (wantPitch - s.pitch) * (1 - Math.exp(-(r.crashing ? 4 : 10) * dt));
     // Never trail far behind, except while falling, when it rolls upright gently.
     if (r.looping) s.pitch = Math.min(wantPitch + 0.35, Math.max(wantPitch - 0.35, s.pitch));
-    s.close += ((f.nearLoop ? 1 : 0) - s.close) * (1 - Math.exp(-(f.nearLoop ? 7 : 3) * dt));
-    const away = T.camDistance + (Math.min(4.8, T.camDistance) - T.camDistance) * s.close;
-    const up = 3.6 - 0.6 * s.close;
+    // Round a loop the camera keeps its usual distance and rises a little, so it stays inside the
+    // ring. It comes closer only if the distance slider is turned right up. Nothing changes on the
+    // way in, or in the air.
+    s.up += ((r.looping ? 4.5 : 3.6) - s.up) * (1 - Math.exp(-6 * dt));
+    const inside = LOOP_RADIUS - 0.6;
+    const roomy = Math.sqrt(inside * inside - (LOOP_RADIUS - 4.5) ** 2);
+    const wantAway = r.looping ? Math.min(T.camDistance, roomy) : T.camDistance;
+    s.away ??= wantAway;
+    s.away += (wantAway - s.away) * (1 - Math.exp(-4 * dt));
+    const { up } = s;
+    const away = s.away;
     const ps = Math.sin(s.pitch);
     const pc = Math.cos(s.pitch);
     const place = (ahead, above, to) => to.set(
@@ -311,8 +320,9 @@ export function createScene() {
       camera.position.z += (Math.random() - 0.5) * k;
     }
     camera.lookAt(s.look);
+    // The view widens with speed. Round a loop it holds steady, so slowing at the top is no zoom.
     const fov = 62 + 10 * Math.min(1, Math.max(0, speed / T.topSpeed)) + (r.boosting ? 9 : 0);
-    s.fov += (fov - s.fov) * (1 - Math.exp(-5 * dt));
+    if (!r.looping) s.fov += (fov - s.fov) * (1 - Math.exp(-5 * dt));
     camera.fov = fitFov(s.fov, camera.aspect);
     camera.updateProjectionMatrix();
   }
@@ -409,7 +419,7 @@ export function createScene() {
     //   looping, crashing, wrecked, onGrass, branch, finished, fx }]
     //   view: the kart state, already smoothed between physics steps
     //   fx: what happened since the last frame (landed, bump, boosted, used, wiped, pad, airJump)
-    // follow: one per screen, in screen order, [{ id, nearLoop, snapCamera }]: whose kart it chases
+    // follow: one per screen, in screen order, [{ id, snapCamera }]: whose kart it chases
     render(dt, now, follow) {
       clock += dt;
       wind.value = clock;
