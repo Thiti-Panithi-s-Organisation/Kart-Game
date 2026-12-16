@@ -143,8 +143,8 @@ export function createScene() {
 
   const partIds = (choice) => Object.fromEntries(Object.entries(choice).map(([kind, part]) => [kind, part.id]));
 
-  function makeKart(choice, look) {
-    const k = buildRacer(partIds(choice), look);
+  function makeKart(choice, look, char) {
+    const k = buildRacer(partIds(choice), look, char);
     k.wingSize = 0;
     scene.add(k.root);
     return k;
@@ -161,7 +161,8 @@ export function createScene() {
     k.wingSize += ((info.gliding ? 1 : 0) - k.wingSize) * (1 - Math.exp(-12 * dt));
     k.wings.visible = k.wingSize > 0.03;
     k.wings.scale.setScalar(Math.max(0.03, k.wingSize));
-    animateRacer(k, clock);
+    animateRacer(k, clock, { steer, speed: Math.min(1, Math.abs(speed) / T.topSpeed), boosting: info.boosting,
+      drifting: info.drifting, fx: info.fx, finished: info.finished, wrecked: info.wrecked }, dt);
     k.body.rotation.z = steer * Math.min(1, speed / T.topSpeed) * 0.07;
     k.body.rotation.x = info.boosting ? -0.06 : 0;
     for (const w of k.wheels) {
@@ -365,21 +366,22 @@ export function createScene() {
       skids.clear();
     },
 
-    // Everyone in the race: [{ id, build, look }]. build: the garage's { vehicle, engine, wheels,
-    // glider } parts; look: the driver and paint. A kart is only rebuilt when it is new or changed.
+    // Everyone in the race: [{ id, build, look, char }]. build: the garage's { vehicle, engine, wheels,
+    // glider } parts; look: the driver and paint; char: who
+    // the driver is (roster.js), for how they move. A kart is only rebuilt when it is new or changed.
     setRacers(racers) {
       const keep = new Set(racers.map((r) => r.id));
       for (const [id, e] of karts) {
         if (!keep.has(id)) { throwAway(e.model.root); throwAway(e.shadow); karts.delete(id); }
       }
       for (const r of racers) {
-        const key = JSON.stringify([partIds(r.build), r.look]);
+        const key = JSON.stringify([partIds(r.build), r.look, r.char]);
         const e = karts.get(r.id);
         if (e?.key === key) continue;
         if (e) throwAway(e.model.root);
         const shadow = e?.shadow || blobShadow();
         if (!e) scene.add(shadow);
-        karts.set(r.id, { model: makeKart(r.build, r.look), key, shadow, wrecked: false, finished: 0 });
+        karts.set(r.id, { model: makeKart(r.build, r.look, r.char), key, shadow, wrecked: false, finished: 0 });
       }
     },
 
