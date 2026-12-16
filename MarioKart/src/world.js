@@ -1009,6 +1009,22 @@ function scatter(track, near, box, biome, holes, parts = []) {
   // Down on a canyon floor the mine road runs through: keep props off it.
   const sunk = parts.flatMap(({ b }) => b.samples.filter((p) => b.groundAt(p.at) < -5).map((p) => [p.x, p.z, b.wall + 4]));
   const onMineRoad = (x, z) => sunk.some(([px, pz, r]) => (px - x) ** 2 + (pz - z) ** 2 < r * r);
+  const edgeRocks = [];
+  const rocky = random(31);
+  for (const { b, kind } of parts) {
+    b.samples.forEach((p, i) => {
+      const y = b.groundAt(p.at);
+      if (kind[i] !== 'open' || y > -5 || i % 4) return;
+      const w = b.widthAt(p.at).wall;
+      for (const s of [-1, 1]) {
+        const out = w + 1.2 + rocky() * 2.5;
+        edgeRocks.push({
+          name: 'rock', variant: Math.floor(rocky() * 5), x: p.x + p.rx * s * out, y: y - 0.2, z: p.z + p.rz * s * out,
+          floor: holes.findIndex((c) => c.inside(p.x, p.z)), turn: rocky() * 6.3, scale: 1.3 + rocky() * 1.4, tint: 1, // sandy, like the canyon
+        });
+      }
+    });
+  }
   const weights = Object.entries(biome.props);
   const total = weights.reduce((s, [, w]) => s + w, 0);
   const pick = (r) => {
@@ -1017,7 +1033,7 @@ function scatter(track, near, box, biome, holes, parts = []) {
     return weights[0][0];
   };
   const rnd = random(7);
-  const items = [];
+  const items = [...edgeRocks]; // boulders along both sides of a route across a canyon floor, to show the way
   const add = (x, z, name) => {
     const tall = TALL.has(name);
     if (inCanyon(holes, x, z, tall ? 6 : 2)) return;
@@ -1351,7 +1367,7 @@ function branchBarrierSpots(parts, near) {
   const spots = [];
   parts.forEach(({ b, kind }, k) => {
     for (let i = 0; i < b.samples.length; i += 2) {
-      if (kind[i] !== 'open') continue;
+      if (kind[i] !== 'open' || b.groundAt(b.samples[i].at) < -5) continue; // boulders down on a canyon floor instead
       const p = b.samples[i];
       const { wall } = b.widthAt(p.at);
       for (const s of [-1, 1]) {
@@ -1372,8 +1388,9 @@ function buildBranch(world, track, { b, kind }, biome) {
   const roadTex = canvasTexture(256, (g, s) => {
     g.fillStyle = '#ffffff';
     g.fillRect(0, 0, s, s);
-    speckle(g, s, dirt ? ['#c9b39a', '#e8d8c4', '#a88f74', '#f2e6d6'] : ['#cfcfd8', '#f4f4ff', '#bdbdc8'], dirt ? 3200 : 2400, dirt ? 2.4 : 1.4);
+    speckle(g, s, dirt ? ['#c9b39a', '#e8d8c4', '#a88f74', '#f2e6d6'] : ['#cfcfd8', '#f4f4ff', '#bdbdc8'], dirt ? 5200 : 2400, dirt ? 1.3 : 1.4);
   });
+  if (dirt) roadTex.repeat.set(4, 1); // fine grit, not big blotches
   const roadMat = new THREE.MeshStandardMaterial({ map: roadTex, vertexColors: true, roughness: dirt ? 1 : 0.82 });
   // Lantern light: keeps dirt and rock warm brown in the shade instead of going sky blue.
   const warm = (m, k) => Object.assign(m, { emissive: new THREE.Color('#5a3418'), emissiveIntensity: k });
@@ -1399,29 +1416,10 @@ function buildBranch(world, track, { b, kind }, biome) {
   const band = (lo, hi, y) => (w, h, p) => { const [a, c] = clip(p, lo(w), hi(w)); return [[a, h + y], [c, h + y]]; };
 
   if (dirt) {
-    // A dirt track the full width between the walls, with darker wheel ruts.
-    // Dirt, except across a canyon floor, where it runs along a raised gravel causeway.
-    // Over the stream it becomes a short timber bridge instead.
-    const causeway = (i) => kind[i] === 'open' && b.groundAt(b.samples[i].at) < -5;
-    const stream = b.samples.map((p) => track.canyons.some((c) => !c.water && c.dist(p.x, p.z).d < 8));
-    const surface = (i) => (stream[i] ? (i % 2 ? '#9a6a3c' : '#86592f') : causeway(i) ? '#b9b2a6' : '#b08055');
-    parts.add(strip(b, at(band((w) => -w.wall, (w) => w.wall, 0.03)), surface, { vScale: 14, heightAt: height, material: roadMat }));
-    for (const s of [-1, 1]) {
-      // Stone banks down to the floor, and a row of timber kerbs along the top.
-      parts.add(strip(b, (p, h) => {
-        const w = width(p).wall;
-        const floor = h - 1.6;
-        return s < 0 ? [[-(w + 2.4), floor], [-w, h + 0.03]] : [[w, h + 0.03], [w + 2.4, floor]];
-      }, (i) => (causeway(i) && !stream[i] ? (i % 4 < 2 ? '#8f857a' : '#7d7368') : null), { heightAt: height, material: rock }));
-      // The bridge's sides: a thick timber beam under each edge.
-      parts.add(strip(b, (p, h) => {
-        const w = width(p).wall;
-        return [[s * w, h + 0.03], [s * w, h - 1.2]];
-      }, (i) => (stream[i] ? '#6e4626' : null), { heightAt: height, material: rock }));
-    }
-    for (const x of [-0.4, 0.4]) {
-      parts.add(strip(b, at(band((w) => x * w.road - 0.7, (w) => x * w.road + 0.7, 0.05)), () => '#7a5233', { heightAt: height, material: paint }));
-    }
+    // A dirt track. Down on a canyon floor there is no track at all: you drive on the floor
+    // itself, through the stream, between boulders (see scatter).
+    const floorRun = (i) => kind[i] === 'open' && b.groundAt(b.samples[i].at) < -5;
+    parts.add(strip(b, at(band((w) => -w.wall, (w) => w.wall, 0.03)), (i) => (floorRun(i) ? null : '#b08055'), { vScale: 5, heightAt: height, material: roadMat }));
   } else {
     parts.add(strip(b, at(band((w) => -w.road, (w) => w.road, 0.03)), () => biome.road, { vScale: 14, heightAt: height, material: roadMat }));
     parts.add(strip(b, at(band(() => -0.22, () => 0.22, 0.05)), (i) => (i % 12 < 6 ? '#ffffff' : null), { heightAt: height, material: paint }));
@@ -1534,6 +1532,7 @@ function buildBranch(world, track, { b, kind }, biome) {
   // Rock over a tunnel mouth, from the roof up to the top of the rock.
   const faceMat = new THREE.MeshStandardMaterial({ color: '#9b5a3c', roughness: 0.95, side: THREE.DoubleSide });
   for (const { p, h } of faces) {
+    if (track.canyons.some((c) => c.inside(p.x, p.z, 6))) continue; // the canyon wall itself is the rock there
     const top = track.rockAt(p.x, p.z);
     const tall = top - (h + H);
     if (tall < 0.3) continue;
