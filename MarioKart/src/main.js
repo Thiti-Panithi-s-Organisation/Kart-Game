@@ -10,6 +10,8 @@ import { tuneFor } from './garage.js';
 import { lapsFor } from './maps.js';
 import { POWERS, createCubes, stepCubes, pickUp, drawIcon } from './powers.js';
 import { createRacer, lineUp, IDLE } from './racers.js';
+import { createMinimap } from './minimap.js';
+import { createDummies } from './dummies.js';
 
 const STEP = 1 / 120; // physics always runs at this rate, whatever the screen does
 const COUNTDOWN = 3;
@@ -19,6 +21,8 @@ const $ = (id) => document.getElementById(id);
 const scene = createScene();
 await scene.ready; // the Blender props
 const menu = createMenu(startRace);
+const minimap = createMinimap($('minimap'));
+const dummies = createDummies();
 const icons = Object.fromEntries(Object.keys(POWERS).map((id) => [id, drawIcon(id)]));
 
 let track;
@@ -46,6 +50,7 @@ function startRace(map) {
   racers = [player];
   scene.setRacer(player.build, player.look);
   scene.setOthers(racers.filter((r) => r !== player));
+  minimap.load(track);
   document.body.classList.add('racing');
   restart();
 }
@@ -60,6 +65,7 @@ function restart() {
   for (const c of cubes) c.wait = 0;
   clock = -COUNTDOWN;
   snapCamera = true;
+  dummies.reset();
 }
 
 function step(input) {
@@ -70,6 +76,7 @@ function step(input) {
   if (clock < 0) return;
   if (wasCounting) clock = 0;
 
+  dummies.step(STEP);
   if (racers.some((r) => !r.finished)) stepCubes(cubes, STEP);
   for (const r of racers) {
     r.lapTime += STEP;
@@ -126,6 +133,8 @@ function drawHud() {
   $('speed').textContent = Math.round(Math.abs(kart.speed) * 3);
   $('lap').textContent = `Lap ${lap}/${laps}`;
   $('time').textContent = time(finished || Math.max(0, clock));
+  // Every racer on the map. Remote players join this list once there is multiplayer.
+  minimap.draw([...dummies.markers(track), { x: kart.x, z: kart.z, heading: kart.heading, you: true }]);
   $('best').textContent = best ? `Best lap ${time(best)}` : '';
   $('time').classList.toggle('napping', kart.active.nap > 0);
 

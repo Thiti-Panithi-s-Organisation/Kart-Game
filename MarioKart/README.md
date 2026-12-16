@@ -73,6 +73,8 @@ A canyon jump sizes its gap to where the road crosses the canyon.
 | `assets/` | 3D models made in Blender: 12 kinds of tree and prop (5 versions each) and the 6 vehicles |
 | `art/` | The Blender scripts that make `assets/`, and preview pictures |
 | `src/main.js` | Game loop, laps, on-screen text |
+| `src/minimap.js` | The minimap: the whole track from above, with a marker for every racer |
+| `src/dummies.js` | Stand-in racers for trying the minimap: open the game with `?dummies=3` |
 
 ## Remaking the 3D models
 
