@@ -1,4 +1,4 @@
-// Your racer's look: the driver (name, body, skin, eyes, hat) and the kart's paint.
+// Your racer's look: the driver (name, body, skin, eyes, hat, mouth, outfit) and the kart's paint.
 //
 // This file is plain data with no graphics, so a game server can use it too. A racer's look is
 // stored and sent between players as a small JSON object of ids (never raw colours or models), and
@@ -44,6 +44,9 @@ export const LOOK_OPTIONS = {
     { id: 'two', name: 'Two eyes' },
     { id: 'three', name: 'Three eyes' },
     { id: 'visor', name: 'Visor' },
+    { id: 'sleepy', name: 'Sleepy' },
+    { id: 'grumpy', name: 'Grumpy' },
+    { id: 'specs', name: 'Specs' },
   ],
   hat: [
     { id: 'antenna', name: 'Antenna' },
@@ -51,9 +54,34 @@ export const LOOK_OPTIONS = {
     { id: 'beanie', name: 'Beanie' },
     { id: 'crown', name: 'Crown' },
     { id: 'horns', name: 'Horns' },
+    { id: 'propeller', name: 'Propeller' },
+    { id: 'headphones', name: 'Headphones' },
+    { id: 'bow', name: 'Bow' },
+    { id: 'sprout', name: 'Sprout' },
     { id: 'none', name: 'Nothing' },
   ],
   hatColor: [COLORS[1], ...COLORS.filter((c) => c.id !== 'sun')],
+  mouth: [
+    { id: 'smile', name: 'Smile' },
+    { id: 'grin', name: 'Grin' },
+    { id: 'frown', name: 'Frown' },
+    { id: 'flat', name: 'Flat' },
+    { id: 'ooh', name: 'Ooh' },
+    { id: 'none', name: 'None' },
+  ],
+  outfit: [
+    { id: 'none', name: 'Nothing' },
+    { id: 'jersey', name: 'Jersey' },
+    { id: 'puffer', name: 'Puffer' },
+    { id: 'overalls', name: 'Overalls' },
+    { id: 'dress', name: 'Dress' },
+    { id: 'scarf', name: 'Scarf' },
+    { id: 'robot', name: 'Robot' },
+    { id: 'hoodie', name: 'Hoodie' },
+    { id: 'cardigan', name: 'Cardigan' },
+    { id: 'apron', name: 'Apron' },
+  ],
+  outfitColor: [COLORS[2], ...COLORS.filter((c) => c.id !== 'tomato')],
   paint: [STOCK, ...COLORS],
   trim: [STOCK, ...COLORS],
 };
@@ -108,17 +136,21 @@ export function readLook(data, fallbackName = randomName()) {
 // parts lists the allowed part ids for each kind: { vehicle: ['kart', ...], ... }. It is passed
 // in, not imported, so this file stays free of the garage screen and the graphics.
 
-export function toWire(look, partIds) {
-  return { v: LOOK_VERSION, look: readLook(look), parts: { ...partIds } };
+// char: the roster id of the driver they picked (roster.js), left out by older games.
+export function toWire(look, partIds, char) {
+  return { v: LOOK_VERSION, ...(char ? { char } : {}), look: readLook(look), parts: { ...partIds } };
 }
 
-export function fromWire(data, allowedParts) {
+// allowedChars: the roster ids (roster.js CHARACTER_IDS). An unknown or missing char gives
+// 'custom': the sender's own look, which readLook has already made safe.
+export function fromWire(data, allowedParts, allowedChars = []) {
   const from = data && typeof data === 'object' ? data : {};
   const parts = {};
   for (const [kind, ids] of Object.entries(allowedParts)) {
     parts[kind] = ids.includes(from.parts?.[kind]) ? from.parts[kind] : ids[0];
   }
-  return { v: LOOK_VERSION, look: readLook(from.look, 'Racer'), parts };
+  const char = allowedChars.includes(from.char) ? from.char : 'custom';
+  return { v: LOOK_VERSION, char, look: readLook(from.look, 'Racer'), parts };
 }
 
 // --- Saving on this computer ---

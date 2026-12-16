@@ -1,122 +1,53 @@
 // Before the race: draw maps, vote, and find out which one won.
 
-import { createGarage } from './garage.js';
 import { BUILT_IN, loadDrawn, saveDrawn, fromDrawing, drawPreview, lapsFor } from './maps.js';
-import { createPlayers, MAX_PLAYERS } from './players.js';
-import { readInput, joinPressed, listenForDevice, describeSeat } from './input.js';
-import { colorHex } from './character.js';
+import { createPlayers, PLAYER_COLORS } from './players.js';
+import { createSelect } from './select.js';
+import { readInput } from './input.js';
 import { createMapMaker } from './mapmaker.js';
 
 const MAX_DRAWN = 10;
 const $ = (id) => document.getElementById(id);
 
 // onRace(map) is called with the winning map.
-// garage is the vehicle and parts screen, which comes first.
+// Before the vote: how many players, then drivers, then vehicles (select.js).
 export function createMenu(onRace) {
   let drawn = loadDrawn();
-  let votes = {};
-  let chosen = 0; // the card the controller is pointing at
+  // One vote each: by player seat, the map id they voted for. A player can change it until the race.
+  let votes = [];
+  let cursors = []; // by player seat, the card that player's controls point at
+  let pressedWas = []; // by player seat, { go, steer, brake } last frame
   let stroke = [];
   let drawing = false;
   let result = null;
   let revealing = false;
   let was = { go: true, steer: true };
 
-  const garage = createGarage(showVote);
-  const players = createPlayers({ build: garage.choice, look: garage.look });
-  let listening = null; // waiting for a new player's controller, after "Add player"
-  let guestWas = []; // each guest's power-up button last frame
+  const players = createPlayers();
+  const select = createSelect(players, showVote); // players, drivers and vehicles come first
   const maps = () => [...BUILT_IN, ...drawn];
   const canvas = $('paper');
   const g = canvas.getContext('2d');
   const maker = createMapMaker({ canvas, toolbar: $('tools'), say: (text) => { $('drawText').textContent = text; } });
   let editing = null; // the saved map being changed, or null for a new one
 
-  function showGarage() {
+  function showSelect(at) {
     if (revealing) return;
     $('voteView').hidden = $('drawView').hidden = true;
-    $('garageView').hidden = false;
-    garage.open();
+    select.open(at);
   }
-
-  // --- Players (split screen) ---
-
-  function showPlayers() {
-    const full = players.count >= MAX_PLAYERS;
-    $('players').replaceChildren(...players.list.map((p, i) => {
-      const chip = document.createElement('div');
-      chip.className = 'player';
-      const dot = document.createElement('span');
-      dot.className = 'dot';
-      dot.style.background = `#${(colorHex(p.look.skin) ?? 0xb79ced).toString(16).padStart(6, '0')}`;
-      const name = document.createElement('span');
-      name.className = 'who';
-      name.textContent = `P${i + 1} ${p.look.name}`;
-      const how = document.createElement('span');
-      how.className = 'how';
-      how.textContent = `${describeSeat(p.seat)} · ${p.build.vehicle.name}`;
-      chip.append(dot, name, how);
-      if (i > 0) {
-        // Blurred after a click, so Space (player 1's hop) cannot press them again.
-        const shuffle = Object.assign(document.createElement('button'), { textContent: 'Shuffle' });
-        shuffle.onclick = () => { shuffle.blur(); players.shuffle(i); showPlayers(); };
-        const leave = Object.assign(document.createElement('button'), { textContent: 'Leave' });
-        leave.onclick = () => { leave.blur(); players.leave(i); showPlayers(); };
-        chip.append(shuffle, leave);
-      }
-      return chip;
-    }));
-    $('addPlayer').disabled = full;
-    $('addPlayer').textContent = listening ? 'Cancel' : 'Add player';
-    $('playersText').textContent = listening
-      ? 'New player: press any button on your controller, or Right Shift to use the arrow keys.'
-      : full ? 'Four players: the screen is split four ways.'
-        : 'Friends join with Select (Back, Share or −) on their controller, or Right Shift for the arrow keys.'
-          + (players.count > 1 ? ' Your power-up button shuffles your racer; Select again to leave.' : '');
-  }
-
-  function join(device) {
-    listening = null;
-    players.join(device);
-    showPlayers();
-  }
-
-  $('addPlayer').onclick = () => {
-    listening = listening ? null : listenForDevice();
-    showPlayers();
-  };
-
-  // Joining, leaving and shuffling from the guests' own controllers.
-  function updatePlayers() {
-    if (listening) {
-      const device = listening();
-      if (device) join(device);
-    }
-    const pressed = joinPressed();
-    if (pressed && !listening) {
-      const at = players.owner(pressed);
-      if (at > 0) players.leave(at);
-      else players.join(pressed);
-      showPlayers();
-    }
-    players.list.forEach((p, i) => {
-      if (i === 0) return;
-      const use = readInput(i).use;
-      if (use && !guestWas[i]) { players.shuffle(i); showPlayers(); }
-      guestWas[i] = use;
-    });
-  }
+  const selecting = () => !$('playersView').hidden || !$('selectView').hidden;
 
   // --- Voting ---
 
   function showVote() {
-    $('drawView').hidden = $('garageView').hidden = true;
+    $('drawView').hidden = $('playersView').hidden = $('selectView').hidden = true;
     $('voteView').hidden = false;
-    showPlayers();
+    pressedWas = []; // controls held from the screen before do not count
     $('cards').replaceChildren(...maps().map((map, i) => {
       const card = document.createElement('div');
       card.className = 'card';
-      card.onclick = () => vote(i);
+      card.onclick = () => vote(0, i); // the mouse is player 1's
       const picture = Object.assign(document.createElement('canvas'), { width: 220, height: 150 });
       const track = drawPreview(picture, map);
       const name = document.createElement('div');
@@ -127,7 +58,9 @@ export function createMenu(onRace) {
       info.textContent = `${(track.length / 1000).toFixed(1)} km, ${laps} ${laps === 1 ? 'lap' : 'laps'}`;
       const count = document.createElement('div');
       count.className = 'votes';
-      card.append(picture, name, info, count);
+      const marks = document.createElement('div');
+      marks.className = 'marks';
+      card.append(marks, picture, name, info, count);
       if (!BUILT_IN.includes(map)) {
         const edit = document.createElement('button');
         edit.textContent = 'Edit';
@@ -142,9 +75,9 @@ export function createMenu(onRace) {
           e.stopPropagation();
           if (revealing || !confirm(`Delete "${map.name}"?`)) return;
           drawn = drawn.filter((m) => m !== map);
-          delete votes[map.id];
+          votes = votes.map((v) => (v === map.id ? null : v));
           saveDrawn(drawn);
-          chosen = 0;
+          cursors = cursors.map(() => 0);
           showVote();
         };
         card.append(bin);
@@ -154,31 +87,46 @@ export function createMenu(onRace) {
     showCounts();
   }
 
+  // Each player's mark on the card they point at: hollow while choosing, filled once voted.
   function showCounts() {
-    const total = Object.values(votes).reduce((a, b) => a + b, 0);
+    const n = players.count;
+    const cast = votes.filter(Boolean).length;
     [...$('cards').children].forEach((card, i) => {
-      const n = votes[maps()[i].id] || 0;
-      card.querySelector('.votes').textContent = n ? `${n} ${n === 1 ? 'vote' : 'votes'}` : 'No votes yet';
-      card.classList.toggle('chosen', i === chosen);
+      const id = maps()[i].id;
+      const count = votes.filter((v) => v === id).length;
+      card.querySelector('.votes').textContent = count ? `${count} ${count === 1 ? 'vote' : 'votes'}` : 'No votes yet';
+      card.classList.toggle('chosen', votes.includes(id));
+      card.querySelector('.marks').replaceChildren(...players.list.map((_, slot) => slot)
+        .filter((slot) => votes[slot] === id || (n > 1 && cursors[slot] === i && !votes[slot]))
+        .map((slot) => {
+          const mark = Object.assign(document.createElement('span'), { className: `mark${votes[slot] === id ? ' voted' : ''}`, textContent: `P${slot + 1}` });
+          mark.style.setProperty('--player', PLAYER_COLORS[slot]);
+          return mark;
+        }));
     });
-    $('raceButton').disabled = !total;
-    $('voteText').textContent = total
-      ? 'Everybody voted? Press Race!'
-      : 'Take turns: everybody clicks the map they want.';
+    $('raceButton').disabled = !cast;
+    $('voteText').textContent = n === 1
+      ? 'Pick a map: click it, or choose with the stick and press Go.'
+      : cast < n
+        ? `Everyone gets one vote: move with your stick or keys, Go votes, Brake takes it back. ${cast} of ${n} voted.`
+        : 'Everyone voted!';
   }
 
-  function vote(i) {
+  // slot: the player voting; i: the card. Once everyone has voted, the winner is drawn.
+  function vote(slot, i) {
     if (revealing) return;
-    chosen = i;
-    const { id } = maps()[i];
-    votes[id] = (votes[id] || 0) + 1;
+    cursors[slot] = i;
+    votes[slot] = maps()[i].id;
     showCounts();
+    if (players.list.every((_, s) => votes[s])) race();
   }
 
   function race() {
-    const most = Math.max(0, ...Object.values(votes));
+    const tally = {};
+    for (const id of votes) if (id) tally[id] = (tally[id] || 0) + 1;
+    const most = Math.max(0, ...Object.values(tally));
     if (!most || revealing) return;
-    const top = maps().filter((m) => votes[m.id] === most);
+    const top = maps().filter((m) => tally[m.id] === most);
     const winner = top[Math.floor(Math.random() * top.length)];
     revealing = true;
     $('voteText').textContent = top.length > 1
@@ -301,7 +249,7 @@ export function createMenu(onRace) {
       const i = drawn.indexOf(editing);
       drawn[i] = { ...editing, name, ...items };
       saveDrawn(drawn);
-      chosen = BUILT_IN.length + i;
+      cursors[0] = BUILT_IN.length + i;
       showVote();
       return;
     }
@@ -311,47 +259,46 @@ export function createMenu(onRace) {
     }
     drawn.push({ id: `drawn-${Date.now()}`, name, points: result.points, ...items });
     saveDrawn(drawn);
-    chosen = maps().length - 1;
+    cursors[0] = maps().length - 1;
     showVote();
   };
   $('clearPaper').onclick = clearPaper;
   $('toVote').onclick = showVote;
   $('toDraw').onclick = () => showDraw();
-  $('toGarage').onclick = showGarage;
-  $('clearVotes').onclick = () => { if (!revealing) { votes = {}; showCounts(); } };
+  $('toGarage').onclick = () => showSelect('vehicle');
+  $('clearVotes').onclick = () => { if (!revealing) { votes = []; showCounts(); } };
   $('raceButton').onclick = race;
 
   return {
-    racer: garage.choice, // { vehicle, engine, wheels, glider }
-    look: garage.look, // the driver and paint, see character.js
-    players, // everyone on this computer, player 1 first: see players.js
+    players, // everyone on this computer, player 1 first, with their build and look: see players.js
     isOpen: () => !$('menu').hidden,
     open() {
-      votes = {};
-      chosen = 0;
-      listening = null;
-      guestWas = players.list.map(() => true);
+      votes = [];
+      cursors = [];
       was = { go: true, steer: true }; // buttons still held from the race do not count
       $('menu').hidden = false;
-      showGarage();
+      showSelect();
     },
-    // Voting with a controller: stick chooses, Go votes, Start races.
+    // On the vote, each player moves their own mark: stick chooses, Go votes, Brake takes it back.
+    // Start (or Enter) races with the votes so far.
     update(input, dt) {
       const now = { go: input.go > 0.5, steer: Math.abs(input.steer) > 0.5 };
-      if (!$('garageView').hidden) {
-        garage.draw(dt);
-        if (now.steer && !was.steer) garage.move(Math.sign(input.steer));
-        if (input.restart) showVote();
-        else if (now.go && !was.go) garage.next();
-      } else if (!$('voteView').hidden && !revealing) {
-        updatePlayers();
-        if (now.steer && !was.steer) {
-          const n = maps().length;
-          chosen = (chosen + Math.sign(input.steer) + n) % n;
-          showCounts();
-          $('cards').children[chosen].scrollIntoView({ block: 'nearest' });
-        }
-        if (now.go && !was.go) vote(chosen);
+      if (selecting()) select.update(input, dt);
+      else if (!$('voteView').hidden && !revealing) {
+        const n = maps().length;
+        players.list.forEach((_, slot) => {
+          const mine = readInput(slot);
+          const press = { go: mine.go > 0.5, steer: Math.abs(mine.steer) > 0.5, brake: mine.brake > 0.5 };
+          const before = pressedWas[slot] || { go: true, steer: true, brake: true };
+          pressedWas[slot] = press;
+          if (press.steer && !before.steer && !votes[slot]) {
+            cursors[slot] = ((cursors[slot] || 0) + Math.sign(mine.steer) + n) % n;
+            showCounts();
+            $('cards').children[cursors[slot]].scrollIntoView({ block: 'nearest' });
+          }
+          if (press.go && !before.go) vote(slot, cursors[slot] || 0);
+          else if (press.brake && !before.brake && votes[slot]) { votes[slot] = null; showCounts(); }
+        });
         if (input.restart) race();
       }
       was = now;

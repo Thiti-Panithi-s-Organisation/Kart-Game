@@ -1,10 +1,8 @@
-// The garage: a vehicle, an engine, wheels and a glider, and the screen for choosing them,
-// with the driver's look and the paint (the look itself lives in character.js).
+// The garage: a vehicle, an engine, wheels and a glider (chosen on the vehicle screen, select.js).
+// The driver's look and the paint live in character.js.
 // Every part gives or takes points on the eight stats. The bars show those points, and the same
 // points change how the kart drives, so what you see is what you get.
 
-import { createShowroom } from './racer.js';
-import { LOOK_OPTIONS, NAME_LENGTH, cleanName, loadLook, saveLook, randomLook } from './character.js';
 
 // The eight stats every racer has, and what one point of each does to the kart's numbers
 // (0.05 = 5% more per point; a minus number means less). Every part adds or takes away points
@@ -87,12 +85,11 @@ export function tuneFor(tuning, choice) {
   return T;
 }
 
-// --- The screen ---
+// --- Saving player 1's parts on this computer ---
 
 const KEY = 'kart-racer';
-const $ = (id) => document.getElementById(id);
 
-function loadChoice() {
+export function loadChoice() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* start fresh */ }
   if (!saved.glider && saved.wings) saved.glider = saved.wings; // saved before there were vehicles
@@ -101,7 +98,11 @@ function loadChoice() {
   return choice;
 }
 
-const ids = (choice) => Object.fromEntries(KINDS.map(({ kind }) => [kind, choice[kind].id]));
+export const ids = (choice) => Object.fromEntries(KINDS.map(({ kind }) => [kind, choice[kind].id]));
+
+export function saveChoice(choice) {
+  localStorage.setItem(KEY, JSON.stringify(ids(choice)));
+}
 
 const hue = (t) => `hsl(${Math.round(Math.max(0, Math.min(1, t)) * 130)}, 68%, 46%)`;
 const RANGE = 6; // totals run from -6 to +6: the middle of the bar is average
@@ -110,7 +111,7 @@ const width = (points) => 4 + fraction(points) * 96;
 
 // The racer's total on one stat: one smooth bar, half full is average. With a part being looked
 // at, the change it would make shows on the end of the bar: green for a gain, red for a loss.
-function total(name, now, next = now) {
+export function statBar(name, now, next = now) {
   const row = document.createElement('span');
   row.className = 'stat';
   const label = document.createElement('span');
@@ -135,153 +136,3 @@ function total(name, now, next = now) {
   return row;
 }
 
-// What each look choice is called on screen, and where its row goes.
-const LOOK_ROWS = [
-  { key: 'body', title: 'Body', box: 'driverLooks', driver: true },
-  { key: 'skin', title: 'Skin', box: 'driverLooks', driver: true },
-  { key: 'eyes', title: 'Eyes', box: 'driverLooks', driver: true },
-  { key: 'hat', title: 'Hat', box: 'driverLooks', driver: true },
-  { key: 'hatColor', title: 'Hat colour', box: 'driverLooks', driver: true },
-  { key: 'paint', title: 'Paint', box: 'paintLooks' },
-  { key: 'trim', title: 'Trim', box: 'paintLooks' },
-];
-
-// A button for one look choice: a colour swatch, or a word.
-function lookButton(option) {
-  const b = document.createElement('button');
-  b.title = option.name;
-  if ('hex' in option) {
-    b.className = 'swatch';
-    if (option.hex === null) b.classList.add('stock');
-    else b.style.background = `#${option.hex.toString(16).padStart(6, '0')}`;
-    b.setAttribute('aria-label', option.name);
-  } else {
-    b.className = 'chip';
-    b.textContent = option.name;
-  }
-  return b;
-}
-
-export function createGarage(onDone) {
-  const choice = loadChoice();
-  const look = loadLook();
-  const showroom = createShowroom($('showroom'));
-  const nameBox = $('driverName');
-
-  // Every row the controller steps through, top to bottom: the driver, the vehicle and its
-  // paint, then the other parts. Each knows its options and which one is chosen.
-  const partRow = (kind) => ({
-    kind, box: $(`parts-${kind}`), options: PARTS[kind],
-    chosen: () => choice[kind], set: (part) => { choice[kind] = part; },
-  });
-  const lookRow = ({ key, title, box, driver }) => {
-    const line = document.createElement('div');
-    line.className = 'lookRow';
-    const label = document.createElement('span');
-    label.className = 'label';
-    label.textContent = title;
-    const options = document.createElement('div');
-    options.className = 'looks';
-    line.append(label, options);
-    $(box).append(line);
-    return {
-      key, driver, box: options, options: LOOK_OPTIONS[key],
-      chosen: () => LOOK_OPTIONS[key].find((o) => o.id === look[key]), set: (o) => { look[key] = o.id; },
-    };
-  };
-  $('driverLooks').replaceChildren();
-  $('paintLooks').replaceChildren();
-  const looks = Object.fromEntries(LOOK_ROWS.map((r) => [r.key, lookRow(r)]));
-  const rows = [looks.body, looks.skin, looks.eyes, looks.hat, looks.hatColor,
-    partRow('vehicle'), looks.paint, looks.trim, partRow('engine'), partRow('wheels'), partRow('glider')];
-  let row = 0; // the row the controller is on
-
-  let looking = null; // { row, option } under the mouse: shown before it is picked
-
-  function show() {
-    const preview = looking?.row.key ? { ...look, [looking.row.key]: looking.option.id } : look;
-    showroom.show(ids(choice), preview);
-    showroom.focus((looking?.row ?? rows[row]).driver ? 'driver' : 'racer');
-  }
-
-  function save() {
-    localStorage.setItem(KEY, JSON.stringify(ids(choice)));
-    saveLook(look);
-  }
-
-  function pick(r, option) {
-    rows[r].set(option);
-    save();
-    show();
-    mark();
-  }
-
-  function mark() {
-    rows.forEach((r, i) => {
-      [...r.box.children].forEach((b, j) => b.setAttribute('aria-pressed', r.options[j] === r.chosen()));
-      r.box.classList.toggle('active', i === row);
-    });
-    const part = looking?.row.kind ? looking : null;
-    const now = totals(choice);
-    const next = part ? totals({ ...choice, [part.row.kind]: part.option }) : now;
-    $('racerStats').replaceChildren(...STATS.map((s) => total(s.name, now[s.id], next[s.id])));
-  }
-
-  rows.forEach((r, i) => {
-    r.box.replaceChildren(...r.options.map((option) => {
-      let b;
-      if (r.kind) {
-        b = document.createElement('button');
-        b.className = 'part';
-        const name = document.createElement('span');
-        name.className = 'name';
-        name.textContent = option.name;
-        const about = document.createElement('span');
-        about.className = 'about';
-        about.textContent = option.about;
-        b.append(name, about);
-      } else b = lookButton(option);
-      b.onmouseenter = () => { looking = { row: r, option }; mark(); if (r.key) show(); };
-      b.onmouseleave = () => { looking = null; mark(); if (r.key) show(); };
-      b.onclick = () => { row = i; looking = null; pick(i, option); b.blur(); };
-      return b;
-    }));
-  });
-
-  nameBox.maxLength = NAME_LENGTH * 4; // room for marks and emoji: cleanName() counts letters
-  const showName = () => { nameBox.value = look.name; };
-  nameBox.oninput = () => { const name = cleanName(nameBox.value); if (name) { look.name = name; saveLook(look); } };
-  nameBox.onchange = showName; // left empty, or with odd characters: show what was kept
-  $('lookDice').onclick = () => {
-    Object.assign(look, randomLook(look.name));
-    save();
-    show();
-    mark();
-  };
-  $('garageDone').onclick = onDone;
-  showName();
-  show();
-  mark();
-
-  return {
-    choice,
-    look,
-    open() { row = 0; showName(); show(); mark(); },
-    draw: showroom.draw,
-    // Controller: stick chooses, Go moves down a row, and after the last row on to the maps.
-    move(direction) {
-      const r = rows[row];
-      const at = r.options.indexOf(r.chosen());
-      pick(row, r.options[(at + direction + r.options.length) % r.options.length]);
-      r.box.children[r.options.indexOf(r.chosen())].scrollIntoView({ block: 'nearest' });
-    },
-    next() {
-      if (row < rows.length - 1) {
-        row++;
-        show();
-        mark();
-        rows[row].box.scrollIntoView({ block: 'nearest' });
-      } else onDone();
-    },
-  };
-}

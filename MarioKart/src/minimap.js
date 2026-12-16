@@ -1,12 +1,15 @@
 // The minimap: the whole track from above, with a marker for every racer.
 // It knows nothing about karts or the network: give draw() a plain list of markers,
-//   { x, z, heading, color, you, stale }
-// where you marks a player on this computer (drawn as an arrow, on top), and stale marks
+//   { x, z, heading, look, color, you, stale }
+// look (character.js) draws the racer's own face: their body, skin, eyes and hat, in a ring of
+// color with a notch pointing the way they face. Without a look it is a dot (or an arrow for you).
+// you marks a player on this computer (drawn on top, bigger), and stale marks
 // a racer whose updates have stopped arriving (a laggy or dropped remote player: drawn faded).
 // The map is drawn once per track; each frame only the markers are drawn over it.
 // It is laid out like the map's picture on the vote screen (and the drawing it came from).
 
 import { ROAD, TUNNEL_HEIGHT } from './track.js';
+import { drawFace } from './face.js';
 
 const BOX = 200; // the longer side, in CSS pixels
 const PAD = 10;
@@ -102,28 +105,68 @@ export function createMinimap(canvas) {
     for (const r of order) {
       const [x, y] = place(r.x, r.z);
       g.globalAlpha = r.stale ? 0.35 : 1;
-      g.fillStyle = r.color || (r.you ? YOU : OTHER);
-      g.strokeStyle = '#2d2a3a';
-      g.lineWidth = 1.5 * ratio;
-      g.beginPath();
-      if (r.you) {
-        // An arrow pointing the way the kart faces.
-        const size = 8 * ratio;
-        const fx = -Math.sin(r.heading);
-        const fy = -Math.cos(r.heading);
-        g.moveTo(x + fx * size, y + fy * size);
-        g.lineTo(x - fx * size * 0.6 - fy * size * 0.6, y - fy * size * 0.6 + fx * size * 0.6);
-        g.lineTo(x - fx * size * 0.25, y - fy * size * 0.25);
-        g.lineTo(x - fx * size * 0.6 + fy * size * 0.6, y - fy * size * 0.6 - fx * size * 0.6);
-        g.closePath();
-      } else {
-        g.arc(x, y, 4.5 * ratio, 0, Math.PI * 2);
-      }
-      g.fill();
-      g.stroke();
+      if (r.look) face(g, x, y, r, ratio);
+      else dot(g, x, y, r, ratio);
     }
     g.globalAlpha = 1;
   }
 
   return { load, draw };
+}
+
+const INK = '#2d2a3a';
+
+// A plain marker: an arrow for you, a dot for anyone else.
+function dot(g, x, y, r, ratio) {
+  g.fillStyle = r.color || (r.you ? YOU : OTHER);
+  g.strokeStyle = INK;
+  g.lineWidth = 1.5 * ratio;
+  g.beginPath();
+  if (r.you) {
+    const size = 8 * ratio;
+    const fx = -Math.sin(r.heading);
+    const fy = -Math.cos(r.heading);
+    g.moveTo(x + fx * size, y + fy * size);
+    g.lineTo(x - fx * size * 0.6 - fy * size * 0.6, y - fy * size * 0.6 + fx * size * 0.6);
+    g.lineTo(x - fx * size * 0.25, y - fy * size * 0.25);
+    g.lineTo(x - fx * size * 0.6 + fy * size * 0.6, y - fy * size * 0.6 - fx * size * 0.6);
+    g.closePath();
+  } else g.arc(x, y, 4.5 * ratio, 0, Math.PI * 2);
+  g.fill();
+  g.stroke();
+}
+
+// The racer's face, drawn small and always upright, so it reads at a glance.
+function face(g, x, y, r, ratio) {
+  const look = r.look;
+  const R = (r.you ? 10 : 7.5) * ratio; // the ring
+  const ring = r.color || (r.you ? YOU : OTHER);
+  const fx = -Math.sin(r.heading);
+  const fy = -Math.cos(r.heading);
+
+  // The notch: which way they are going.
+  g.fillStyle = ring;
+  g.strokeStyle = INK;
+  g.lineWidth = 1.5 * ratio;
+  g.beginPath();
+  g.moveTo(x + fx * R * 1.55, y + fy * R * 1.55);
+  g.lineTo(x + fy * R * 0.7, y - fx * R * 0.7);
+  g.lineTo(x - fy * R * 0.7, y + fx * R * 0.7);
+  g.closePath();
+  g.fill();
+  g.stroke();
+
+  // The ring, and the head in it.
+  g.beginPath();
+  g.arc(x, y, R, 0, Math.PI * 2);
+  g.fill();
+  g.stroke();
+  g.save();
+  g.beginPath();
+  g.arc(x, y, R - 1.5 * ratio, 0, Math.PI * 2);
+  g.clip();
+  g.fillStyle = '#fff6e6';
+  g.fill();
+  drawFace(g, look, x, y + R * 0.15, R * 1.7);
+  g.restore();
 }

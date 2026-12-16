@@ -18,14 +18,16 @@
   body.players-4 .screen, body.players-3 .screen { font-size: 12px; }
   .race { top: 20px; left: 24px; }
   .lap { font-size: 1.78em; }
+  .who { display: inline-block; font-size: 1.1em; padding: 1px 10px; border-radius: 10px; text-shadow: none; }
+  .who:empty { display: none; }
   .time { font-size: 1.33em; font-variant-numeric: tabular-nums; }
   .gauge { bottom: 18px; right: 28px; }
   #minimap { bottom: 104px; right: 24px; border-radius: 14px; background: #7cc99acc; box-shadow: 0 2px 0 #2d2a3a66; }
-  /* Split screen: the minimap sits where no screen keeps its numbers. Two players: on the right of
-     the line between them. Three: in the empty quarter. Four: in the middle, smaller. */
-  body.players-2 #minimap { bottom: auto; top: 50%; transform: translateY(-50%) scale(.8); transform-origin: right center; }
+  /* Split screen: the minimap sits where no screen keeps its numbers. Two players: in the middle,
+     over the line between them. Three: in the empty quarter. Four: in the middle, smaller. */
+  body.players-2 #minimap { bottom: auto; right: auto; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.8); }
   body.players-3 #minimap { bottom: auto; right: auto; left: 75%; top: 75%; transform: translate(-50%, -50%); }
-  body.players-4 #minimap { bottom: auto; right: auto; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.7); }
+  body.players-4 #minimap { bottom: auto; right: auto; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.85); }
   /* Each split screen keeps its numbers along the window's outside edges, clear of the middle. */
   body.split .gauge { right: auto; left: 24px; }
   body.split .place { bottom: calc(18px + 1.3em); }
@@ -43,15 +45,9 @@
   .slot canvas { width: 100%; height: 100%; }
   .itemName { font-size: 1.1em; }
   .itemDoes { font-size: 0.78em; }
-  .active { position: absolute; top: 4.67em; left: 0; white-space: pre; color: #ffe08a; }
+  .screen .active { position: absolute; top: 4.67em; left: 0; white-space: pre; color: #ffe08a; }
   .time.napping { color: #a6f0c6; }
   body.split #help { display: none !important; }
-  #players { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 6px 0 8px; }
-  .player { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-radius: 12px; background: #fff6e6; font-size: 15px; }
-  .player .dot { width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 0 2px #2d2a3a; }
-  .player .how { font-size: 12px; color: #6b6478; }
-  .player button { font-size: 12px; padding: 5px 9px; }
-  .playersRow { margin-bottom: 8px; font-size: 14px; }
   #help { bottom: 20px; left: 24px; font-size: 14px; line-height: 1.6; max-width: calc(100% - 240px); }
   #pad.on { color: #c8f7a6; }
   #buttons { position: fixed; top: 20px; right: 24px; display: flex; gap: 8px; }
@@ -72,44 +68,21 @@
   .card.lost { opacity: .3; transform: scale(.92); }
   .card .name { font-size: 20px; overflow-wrap: anywhere; }
   .card .votes { margin: 6px 0; font-size: 18px; }
+  .card .marks { display: flex; justify-content: center; gap: 4px; min-height: 24px; margin-bottom: 4px; }
+  .mark { padding: 1px 7px; border-radius: 8px; border: 3px solid var(--player); color: var(--player); background: #fff6e6; font-size: 13px; }
+  .mark.voted { background: var(--player); color: #fff; }
   .row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; }
   .row button { font-size: 17px; padding: 12px 18px; }
-  #menu h2 { margin: 0 0 8px; font-size: 20px; }
-  #showroom { display: block; width: 420px; max-width: 100%; height: auto; }
-  .parts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 0 auto 16px; max-width: 1240px; }
-  .part { width: 188px; padding: 10px; background: #fff6e6; color: #2d2a3a; border: 4px solid transparent; border-radius: 14px; text-align: left; display: flex; flex-direction: column; gap: 4px; }
-  .part:hover { background: #fff; }
-  .part[aria-pressed=true] { border-color: #b98f7c; }
-  .parts.active .part[aria-pressed=true] { border-color: #d9531e; }
-  .part .name { font-size: 16px; }
-  .part .about { font-size: 12px; color: #6b6478; }
   .stat { white-space: nowrap; display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; }
-  .racer { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 24px; margin-bottom: 10px; }
-  #racerStats { width: 300px; display: flex; flex-direction: column; gap: 7px; padding: 14px 16px; border-radius: 14px; background: #fff6e6; }
-  #racerStats .stat { font-size: 14px; }
-  #racerStats .track { flex-basis: 170px; height: 12px; }
   .stat .track { position: relative; }
   .stat .delta { position: absolute; top: 0; height: 100%; }
   .stat .delta.gain { background: repeating-linear-gradient(45deg, #2fb35a 0 5px, #6fd88f 5px 10px); }
   .stat .delta.loss { background: repeating-linear-gradient(45deg, #e2384f 0 5px, #f17a8a 5px 10px); }
   .stat .track { flex: 0 0 74px; height: 9px; border-radius: 5px; background: #e6dccb; overflow: hidden; }
   .stat .fill { display: block; height: 100%; border-radius: 5px; transition: width .25s; }
-  .naming { margin-bottom: 10px; }
-  #driverName { font: inherit; padding: 10px 14px; border: 0; border-radius: 10px; width: 210px; }
-  .lookBox { display: flex; flex-direction: column; gap: 6px; margin: 0 auto 18px; max-width: 760px; }
-  .lookRow { display: flex; align-items: center; gap: 12px; }
-  .lookRow .label { flex: 0 0 90px; text-align: right; font-size: 15px; }
-  .looks { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; border: 3px solid transparent; border-radius: 14px; }
-  .looks.active { border-color: #d9531e55; }
-  .chip { background: #fff6e6; color: #2d2a3a; border: 3px solid transparent; padding: 6px 12px; }
-  .chip:hover { background: #fff; }
-  .swatch { width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 3px solid #fff6e6; }
+  .swatch { width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 3px solid #fff6e6; box-shadow: 0 0 0 1px #2d2a3a55; }
   .swatch.stock { background: conic-gradient(#ff3d4a 0 25%, #2f6bff 0 50%, #ffc21a 0 75%, #3ecf5a 0); }
-  .swatch:hover { transform: scale(1.1); }
-  .chip[aria-pressed=true], .swatch[aria-pressed=true] { border-color: #b98f7c; }
-  .looks.active .chip[aria-pressed=true], .looks.active .swatch[aria-pressed=true] { border-color: #d9531e; }
-  .swatch[aria-pressed=true] { box-shadow: 0 0 0 2px #2d2a3a; }
-  #raceButton, #addMap, #garageDone { background: #b8400f; }
+  #raceButton, #addMap, #playersNext { background: #b8400f; }
   button:disabled { opacity: .4; cursor: default; }
   #paper { display: block; margin: 0 auto 16px; width: min(800px, 96vh, 100%); border-radius: 18px; background: #7cc99a; cursor: crosshair; touch-action: none; }
   #tools { margin: -4px auto 16px; gap: 8px; max-width: 820px; }
@@ -122,6 +95,49 @@
   .card button + button { margin-left: 6px; }
   #mapName { font: inherit; padding: 10px 14px; border: 0; border-radius: 10px; width: 210px; }
   #buttons, .panel { z-index: 2; }
+  /* Players screen */
+  #counts .count { width: 84px; height: 84px; font-size: 40px; border-radius: 18px; border: 5px solid transparent; }
+  #counts .count[aria-pressed=true] { border-color: #d9531e; background: #2d2a3a; }
+  #seats { display: flex; justify-content: center; gap: 14px; margin: 20px 0 6px; }
+  .seat { width: 170px; padding: 14px; border-radius: 16px; background: #fff6e6; border: 5px dashed #b98f7c; }
+  .seat.taken { border: 5px solid var(--player); }
+  .seat .who { font-size: 30px; color: var(--player); }
+  .seat .how { font-size: 14px; color: #6b6478; }
+  #playersView p { margin-top: 12px; }
+  /* Driver and vehicle screens: one panel per player */
+  #selectView { padding-bottom: 20px; }
+  #selectView p { font-size: 14px; color: #6b6478; }
+  #panels { display: flex; justify-content: center; gap: 12px; }
+  .panel-player { flex: 1 1 0; max-width: 400px; min-width: 0; padding: 10px; border-radius: 18px; background: #fff6e6; border: 5px solid var(--player); text-align: left; }
+  .panel-player.isReady { box-shadow: 0 0 0 4px #fff6e6, 0 0 0 8px var(--player); }
+  .panel-player .head { display: flex; align-items: baseline; gap: 10px; }
+  .panel-player .tag { font-size: 26px; color: var(--player); }
+  .panel-player .how { font-size: 12px; color: #6b6478; }
+  .panel-player .showroom { display: block; width: 100%; height: auto; }
+  .srow { display: grid; grid-template-columns: 86px 32px 1fr 32px; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 10px; font-size: 15px; cursor: pointer; }
+  .srow.on { background: color-mix(in srgb, var(--player) 22%, #fff6e6); }
+  .srow .label { font-size: 13px; color: #6b6478; }
+  .srow .arrow { padding: 4px 0; font-size: 12px; }
+  .srow .value { display: flex; align-items: center; justify-content: center; gap: 6px; text-align: center; min-width: 0; }
+  .srow input.value { font: inherit; padding: 4px 8px; border: 0; border-radius: 8px; background: #fff; width: 100%; }
+  .srow .about { grid-column: 3; font-size: 11px; color: #6b6478; text-align: center; }
+  .srow .about:empty { display: none; }
+  .srow .swatch { display: inline-block; width: 18px; height: 18px; border-width: 2px; }
+  .panel-player .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; margin: 6px 6px 0; }
+  .panel-player .stats .stat { font-size: 11px; }
+  .panel-player .stats .track { flex: 0 0 45%; }
+  .panel-player .stage { position: relative; }
+  .panel-player .bubble { position: absolute; top: 6px; left: 50%; transform: translateX(-50%) scale(.6); opacity: 0; max-width: 90%; padding: 6px 12px; border-radius: 14px; background: #fff; box-shadow: 0 2px 0 #2d2a3a33; font-size: 14px; text-align: center; transition: opacity .2s, transform .2s; pointer-events: none; }
+  .panel-player .bubble.on { opacity: 1; transform: translateX(-50%) scale(1); }
+  .panel-player .bio { font-size: 12px; color: #6b6478; margin: 0 6px 6px; min-height: 0; }
+  .panel-player .bio:empty { display: none; }
+  .panel-player .traits { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+  .panel-player .trait { padding: 1px 8px; border-radius: 8px; background: color-mix(in srgb, var(--player) 25%, #fff6e6); color: #2d2a3a; font-size: 11px; }
+  .srow.big .value { font-size: 18px; }
+  .srow[hidden] { display: none !important; }
+  .panel-player .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+  .panel-player .ready { background: var(--player); font-size: 16px; }
+  .panel-player.isReady .ready { background: #2d2a3a; }
   #loading { position: fixed; inset: 0; display: grid; place-content: center; color: #2d2a3a; }
 </style>
 <script type="importmap">
@@ -139,7 +155,7 @@
 <!-- Each player's own numbers, laid over their part of the screen. -->
 <template id="screenHud">
   <div class="hud screen">
-    <div class="race"><div class="lap"></div><div class="time"></div><div class="best"></div></div>
+    <div class="race"><div class="who"></div><div class="lap"></div><div class="time"></div><div class="best"></div></div>
     <div class="place"></div>
     <div class="gauge"><span class="speed">0</span> km/h</div>
     <div class="item"><div class="slot"></div><div><div class="itemName"></div><div class="itemDoes"></div></div><div class="active"></div></div>
@@ -157,37 +173,24 @@
 </div>
 
 <div id="menu" hidden>
-  <div id="garageView" hidden>
-    <h1>Build your racer</h1>
-    <div class="racer">
-      <canvas id="showroom" width="420" height="260"></canvas>
-      <div id="racerStats"></div>
-    </div>
-    <h2>Driver</h2>
-    <div class="row naming">
-      <input id="driverName" type="text" maxlength="64" placeholder="Your name" aria-label="Driver name" autocomplete="off" spellcheck="false">
-      <button id="lookDice">Surprise me</button>
-    </div>
-    <div class="lookBox" id="driverLooks"></div>
-    <h2>Vehicle</h2>
-    <div class="parts" id="parts-vehicle"></div>
-    <div class="lookBox" id="paintLooks"></div>
-    <h2>Engine</h2>
-    <div class="parts" id="parts-engine"></div>
-    <h2>Wheels</h2>
-    <div class="parts" id="parts-wheels"></div>
-    <h2>Glider</h2>
-    <div class="parts" id="parts-glider"></div>
-    <div class="row"><button id="garageDone">Next: pick a map</button></div>
+  <div id="playersView" hidden>
+    <h1>How many players?</h1>
+    <div class="row" id="counts"></div>
+    <div id="seats"></div>
+    <p id="playersHint"></p>
+    <div class="row"><button id="playersRedo" hidden>Change controls</button><button id="playersNext">Next: drivers</button></div>
+  </div>
+  <div id="selectView" hidden>
+    <h1 id="selectTitle"></h1>
+    <p>Left and right change, Go moves down and readies up, Brake goes back.</p>
+    <div id="panels"></div>
   </div>
   <div id="voteView" hidden>
     <h1>Vote for a map</h1>
-    <div id="players"></div>
-    <div class="row playersRow"><span id="playersText"></span><button id="addPlayer">Add player</button></div>
     <p id="voteText"></p>
     <div id="cards"></div>
     <div class="row">
-      <button id="toGarage">Back to the garage</button>
+      <button id="toGarage">Back to vehicles</button>
       <button id="toDraw">Draw a map</button>
       <button id="clearVotes">Clear votes</button>
       <button id="raceButton">Race!</button>
@@ -208,7 +211,7 @@
 </div>
 
 <div id="buttons">
-  <button id="mapsButton">Garage and maps (M)</button>
+  <button id="mapsButton">Players and maps (M)</button>
   <button id="padButton">Controller (C)</button>
   <button id="gfxButton">Graphics: High (G)</button>
   <button id="tuneButton">Tune the kart (T)</button>
