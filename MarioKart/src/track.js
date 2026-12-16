@@ -92,24 +92,30 @@ export function makeCanyon({ points, depth = RAMP_TYPES.canyon.depth, water = fa
   return { samples, depth, water, length: s, dist, inside };
 }
 
-export function createTrack({ points, ramps, loops, pads, strips, canyons, bridges, arches }) {
+// A smooth road through points, sampled every SPACING metres: closed (a loop) or open (a branch).
+// An open path runs from points[1] to points[n-2]; the first and last points only shape its ends.
+function makePath(points, closed) {
   const n = points.length;
   const samples = [];
-  for (let i = 0; i < n; i++) {
-    const [a, b, c, d] = [-1, 0, 1, 2].map((k) => points[(i + k + n) % n]);
+  const segments = closed ? n : n - 3;
+  for (let i = 0; i < segments; i++) {
+    const j = closed ? i : i + 1;
+    const [a, b, c, d] = [-1, 0, 1, 2].map((k) => points[closed ? (j + k + n) % n : j + k]);
     const steps = Math.max(3, Math.round(Math.hypot(c[0] - b[0], c[1] - b[1]) / SPACING));
     for (let s = 0; s < steps; s++) {
       const t = s / steps;
       samples.push({ x: spline(a[0], b[0], c[0], d[0], t), z: spline(a[1], b[1], c[1], d[1], t) });
     }
   }
+  if (!closed) samples.push({ x: points[n - 2][0], z: points[n - 2][1] });
 
   const count = samples.length;
+  const step = (i, k) => (closed ? samples[(i + k + count) % count] : samples[Math.max(0, Math.min(count - 1, i + k))]);
   let length = 0;
   for (let i = 0; i < count; i++) {
     const p = samples[i];
-    const next = samples[(i + 1) % count];
-    const prev = samples[(i - 1 + count) % count];
+    const next = step(i, 1);
+    const prev = step(i, -1);
     const tx = next.x - prev.x;
     const tz = next.z - prev.z;
     const len = Math.hypot(tx, tz);
@@ -117,8 +123,8 @@ export function createTrack({ points, ramps, loops, pads, strips, canyons, bridg
     p.tz = tz / len;
     p.rx = -p.tz; // points to the driver's right
     p.rz = p.tx;
-    p.at = length; // distance from the start line
-    length += Math.hypot(next.x - p.x, next.z - p.z);
+    p.at = length; // distance from the start
+    if (closed || i < count - 1) length += Math.hypot(next.x - p.x, next.z - p.z);
   }
 
   // Closest place on the middle of the road to a position.
@@ -130,31 +136,70 @@ export function createTrack({ points, ramps, loops, pads, strips, canyons, bridg
       if (d < bestD) { bestD = d; best = i; }
     }
     let result = null;
-    for (const i of [(best - 1 + count) % count, best]) {
+    const pairs = closed ? [(best - 1 + count) % count, best] : [Math.max(0, best - 1), Math.min(count - 2, best)];
+    for (const i of pairs) {
       const a = samples[i];
       const b = samples[(i + 1) % count];
       const dx = b.x - a.x;
       const dz = b.z - a.z;
-      const len2 = dx * dx + dz * dz;
+      const len2 = dx * dx + dz * dz || 1e-9;
       const t = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / len2));
       const px = a.x + dx * t;
       const pz = a.z + dz * t;
       const dist = Math.hypot(x - px, z - pz);
       if (!result || dist < result.dist) {
-        result = { x: px, z: pz, dist, tx: a.tx, tz: a.tz, at: (a.at + Math.sqrt(len2) * t) % length };
+        const at = a.at + Math.sqrt(len2) * t;
+        result = { x: px, z: pz, dist, tx: a.tx, tz: a.tz, at: closed ? at % length : at };
       }
     }
     return result;
   }
 
-  // The spot on the middle of the road this many metres after the start line.
+  // The spot on the middle of the road this many metres from the start.
   function pointAt(at) {
+    if (!closed) at = Math.max(0, Math.min(length - 1e-6, at));
     const i = samples.findIndex((s) => s.at > at);
     const a = samples[(i - 1 + count) % count];
     const b = samples[(i + count) % count];
     const t = (at - a.at) / ((i > 0 ? b.at : length) - a.at);
     return { ...a, x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
   }
+
+  return { samples, length, nearest, pointAt };
+}
+
+// A steady slope with rounded ends (the first and last fifth ease in and out), so the steepest
+// part is only a quarter steeper than the average.
+function ease(t) {
+  const k = 0.2;
+  const peak = 1 / (1 - k);
+  if (t < k) return (peak * t * t) / (2 * k);
+  if (t > 1 - k) return 1 - (peak * (1 - t) ** 2) / (2 * k);
+  return (peak * k) / 2 + peak * (t - k);
+}
+
+// Heights between points: [[metres along, height], ...] in order.
+function profile(points) {
+  return (u) => {
+    if (!points.length) return 0;
+    if (u <= points[0][0]) return points[0][1];
+    for (let i = 1; i < points.length; i++) {
+      const [ua, ha] = points[i - 1];
+      const [ub, hb] = points[i];
+      if (u <= ub) {
+        return ha + (hb - ha) * ease((u - ua) / (ub - ua || 1));
+      }
+    }
+    return points[points.length - 1][1];
+  };
+}
+
+export const TUNNEL_HEIGHT = 9; // headroom in a tunnel: deeper than this underground, it has a roof
+
+export function createTrack({ points, ramps, loops, pads, strips, canyons, bridges, arches, splits }) {
+  const main = makePath(points, true);
+  const { samples, length, nearest, pointAt } = main;
+  const count = samples.length;
 
   // Height of the ground. Most ramps curve up gently, then end in a drop.
   function groundAt(at) {
@@ -355,6 +400,45 @@ export function createTrack({ points, ramps, loops, pads, strips, canyons, bridg
   }
   pads = pads.filter((p) => p.at > 0).sort((a, b) => a.at - b.at);
 
+  // Splits: another road leaves the main one at `from` and joins it again at `to`, by way of `via`.
+  // heights: [[x, z, height], ...] along it (0 elsewhere). surface 'dirt' is slower unless you
+  // have off-road grip. Progress along a branch counts as progress along the main road it skips.
+  const branches = (splits || []).map((spec, index) => {
+    const A = nearest(...spec.from);
+    const B = nearest(...spec.to);
+    const pre = pointAt((A.at - 30 + length) % length);
+    const post = pointAt((B.at + 30) % length);
+    const path = makePath([[pre.x, pre.z], [A.x, A.z], ...spec.via, [B.x, B.z], [post.x, post.z]], false);
+    const heights = [[0, 0], ...(spec.heights || []).map(([x, z, h]) => [path.nearest(x, z).at, h]), [path.length, 0]]
+      .sort((p, q) => p[0] - q[0]);
+    const span = ((B.at - A.at) + length) % length;
+    return {
+      ...path, index, name: spec.name, surface: spec.surface || 'road', from: A.at, to: B.at,
+      groundAt: profile(heights),
+      toMain: (u) => (A.at + span * (u / path.length)) % length,
+    };
+  });
+
+  // Where a kart is: on the main road (on = -1) or a branch. Karts only move onto a branch near
+  // where it leaves, and back to the main road near where it joins again.
+  function locate(x, z, on = -1) {
+    const m = nearest(x, z);
+    const onMain = { ...m, on: -1, ground: groundAt(m.at), surface: 'road', u: m.at };
+    if (on >= 0) {
+      const b = branches[on];
+      const n = b.nearest(x, z);
+      const atEnd = n.at > b.length - 40;
+      if ((atEnd && m.dist < n.dist) || n.at >= b.length - 0.01) return onMain;
+      return { ...n, at: b.toMain(n.at), u: n.at, on, ground: b.groundAt(n.at), surface: b.surface };
+    }
+    for (const b of branches) {
+      if (((m.at - b.from + length) % length) > 120) continue;
+      const n = b.nearest(x, z);
+      if (n.at < 100 && n.dist < m.dist) return { ...n, at: b.toMain(n.at), u: n.at, on: b.index, ground: b.groundAt(n.at), surface: b.surface };
+    }
+    return onMain;
+  }
+
   // The ground away from the road: flat, apart from canyons and river beds.
   const terrainAt = (x, z) => {
     const c = canyons.find((k) => k.inside(x, z));
@@ -362,6 +446,7 @@ export function createTrack({ points, ramps, loops, pads, strips, canyons, bridg
   };
 
   return {
-    samples, length, ramps, loops, pads, canyons, bridges, arches, nearest, pointAt, groundAt, terrainAt, loopPoint, funnelAt,
+    samples, length, ramps, loops, pads, canyons, bridges, arches, branches, nearest, pointAt, groundAt, terrainAt, locate,
+    loopPoint, funnelAt,
   };
 }

@@ -107,6 +107,21 @@ export const BUILT_IN = [
       [100, -140], [-40, -105], [-240, -165], // ...and the waves
       [-430, -110], [-600, -60], [-720, -40],
     ],
+    // The canyon crossing splits three ways: the jump in the middle, a bridge round to the left,
+    // and a mineshaft to the right that dives under the rim, runs along the canyon floor and
+    // climbs out the far side. Dirt down there: slower unless your racer is good off-road.
+    splits: [
+      {
+        name: 'bridge', from: [-640, 240], to: [-150, 840],
+        via: [[-655, 335], [-615, 445], [-560, 555], [-520, 640], [-492, 712], [-455, 785], [-385, 832], [-285, 852]],
+      },
+      {
+        name: 'mineshaft', from: [-330, 352], to: [230, 905], surface: 'dirt',
+        via: [[-262, 370], [-200, 400], [-150, 460], [-115, 528], [-88, 570], [-55, 614], [-24, 652], [8, 700],
+          [52, 768], [102, 832], [165, 878]],
+        heights: [[-262, 370, 0], [-108, 545, -44.5], [-18, 662, -44.5], [165, 878, 0]],
+      },
+    ],
     loops: [{ near: [-680, 160] }, { near: [857, 1000] }],
     strips: [{ from: [1138, -516], to: [618, 338] }],
     bridges: [{ near: [857, 600] }, { near: [95, -140] }, { near: [1700, 245] }],
