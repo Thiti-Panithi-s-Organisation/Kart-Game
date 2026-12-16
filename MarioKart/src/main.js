@@ -216,7 +216,7 @@ function drawScreenHud(h, r, place, everyoneDone) {
   else if (canyonAhead(kart)) big = 'Faster!';
   h.big.textContent = big;
   h.small.textContent = finished
-    ? (everyoneDone ? `${time(finished)}. Press Start or R to race again, or M to change players, drivers and maps` : `${time(finished)}. Waiting for the others…`)
+    ? (everyoneDone ? `${time(finished)}. Press Start or R to race again, or M to change drivers and maps` : `${time(finished)}. Waiting for the others…`)
     : kart.crash ? (kart.crash.floor ? 'Into the canyon! Hit the ramp faster, or glide further.' : 'Too slow for the loop!') : '';
 }
 

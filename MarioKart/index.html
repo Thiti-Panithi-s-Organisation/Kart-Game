@@ -95,6 +95,12 @@
   .card button + button { margin-left: 6px; }
   #mapName { font: inherit; padding: 10px 14px; border: 0; border-radius: 10px; width: 210px; }
   #buttons, .panel { z-index: 2; }
+  /* Title screen */
+  #titleView { padding-top: 6vh; }
+  .titleName { font-size: clamp(48px, 10vw, 120px); line-height: 1; color: #d9531e; text-shadow: 0 6px 0 #2d2a3a; letter-spacing: 1px; }
+  #titleFaces { display: block; width: min(1000px, 100%); height: 170px; margin: 24px auto 8px; }
+  .titleHint { font-size: 20px; }
+  #titleStart { background: #b8400f; font-size: 26px; padding: 16px 44px; }
   /* Players screen */
   #counts .count { width: 84px; height: 84px; font-size: 40px; border-radius: 18px; border: 5px solid transparent; }
   #counts .count[aria-pressed=true] { border-color: #d9531e; background: #2d2a3a; }
@@ -173,6 +179,12 @@
 </div>
 
 <div id="menu" hidden>
+  <div id="titleView" hidden>
+    <div class="titleName">Wobble Racers</div>
+    <canvas id="titleFaces" aria-hidden="true"></canvas>
+    <p class="titleHint">Press A on a controller, or Enter, to start</p>
+    <div class="row"><button id="titleStart">Start</button></div>
+  </div>
   <div id="playersView" hidden>
     <h1>How many players?</h1>
     <div class="row" id="counts"></div>
@@ -211,7 +223,7 @@
 </div>
 
 <div id="buttons">
-  <button id="mapsButton">Players and maps (M)</button>
+  <button id="mapsButton">Drivers and maps (M)</button>
   <button id="padButton">Controller (C)</button>
   <button id="gfxButton">Graphics: High (G)</button>
   <button id="tuneButton">Tune the kart (T)</button>

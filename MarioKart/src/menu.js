@@ -36,12 +36,13 @@ export function createMenu(onRace) {
     $('voteView').hidden = $('drawView').hidden = true;
     select.open(at);
   }
-  const selecting = () => !$('playersView').hidden || !$('selectView').hidden;
+  const selecting = () => !$('titleView').hidden || !$('playersView').hidden || !$('selectView').hidden;
+  let started = false; // the title and the players screen come once; after a race, the drivers
 
   // --- Voting ---
 
   function showVote() {
-    $('drawView').hidden = $('playersView').hidden = $('selectView').hidden = true;
+    $('drawView').hidden = $('titleView').hidden = $('playersView').hidden = $('selectView').hidden = true;
     $('voteView').hidden = false;
     pressedWas = []; // controls held from the screen before do not count
     $('cards').replaceChildren(...maps().map((map, i) => {
@@ -277,7 +278,8 @@ export function createMenu(onRace) {
       cursors = [];
       was = { go: true, steer: true }; // buttons still held from the race do not count
       $('menu').hidden = false;
-      showSelect();
+      showSelect(started ? 'driver' : 'title');
+      started = true;
     },
     // On the vote, each player moves their own mark: stick chooses, Go votes, Brake takes it back.
     // Start (or Enter) races with the votes so far.
