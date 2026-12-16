@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { drawIcon, POWERS } from './powers.js';
-import { buildRacer, animateRacer, throwAway } from './racer.js';
+import { buildRacer, animateRacer, throwAway, loadKarts } from './racer.js';
 import { buildWorld, buildSky, loadProps, wind, SUN, BIOMES } from './world.js';
 import { createParticles, createSkids, createPost } from './effects.js';
 
@@ -51,7 +51,7 @@ export function createScene() {
   applyQuality();
 
   let props = null;
-  const ready = loadProps().then((p) => { props = p; });
+  const ready = Promise.all([loadProps().then((p) => { props = p; }), loadKarts()]);
 
   let kart = null;
   let track = null;

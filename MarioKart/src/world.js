@@ -283,8 +283,20 @@ function roadHeight(track) {
 // The canyons under the big jumps, as rectangles: centre, along-road and across directions, half sizes.
 function canyons(track) {
   return track.ramps.filter((r) => r.type === 'canyon').map((r) => {
-    const p = track.pointAt(r.at + r.launch + r.gap / 2);
-    return { x: p.x, z: p.z, tx: p.tx, tz: p.tz, along: r.gap / 2, across: 420, depth: r.depth, r };
+    const mid = r.at + r.launch + r.gap / 2;
+    const p = track.pointAt(mid);
+    // As wide as the land allows: stop well short of any other stretch of road.
+    let across = 220;
+    for (let at = 0; at < track.length; at += 4) {
+      const d = Math.abs(((at - mid) % track.length + track.length * 1.5) % track.length - track.length / 2);
+      if (d < r.gap / 2 + r.launch + 40) continue; // this jump's own road
+      const q = track.pointAt(at);
+      const dx = q.x - p.x;
+      const dz = q.z - p.z;
+      if (Math.abs(dx * p.tx + dz * p.tz) > r.gap / 2 + 30) continue;
+      across = Math.min(across, Math.abs(dx * -p.tz + dz * p.tx) - 30);
+    }
+    return { x: p.x, z: p.z, tx: p.tx, tz: p.tz, along: r.gap / 2, across: Math.max(across, 40), depth: r.depth, r };
   });
 }
 const inCanyon = (list, x, z, margin = 0) => list.some((c) => {
@@ -479,6 +491,7 @@ function buildGround(box, biome, holes) {
     };
   }
   const ground = new THREE.Mesh(geo, material);
+  ground.name = 'ground';
   ground.receiveShadow = true;
   return ground;
 }
