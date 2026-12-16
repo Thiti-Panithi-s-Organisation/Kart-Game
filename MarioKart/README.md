@@ -19,6 +19,35 @@ Every part adds or takes points on eight stats: acceleration, top speed, handlin
 boost, air and off-road. The bars show your racer's totals; point at a part to see what it would
 change (striped green for a gain, red for a loss). The same points decide how the kart drives.
 
+## Your driver
+
+The garage starts with your driver: a name, a body (Blob, Bean, Cube, Round), a skin colour, eyes
+(one, two, three or a visor) and a hat (antenna, cap, beanie, crown, horns or nothing) in any
+colour. Under the vehicles you can repaint it: a main colour and a trim colour, or keep it as built.
+**Surprise me** picks everything at random and keeps your name. The look is only for show; it does
+not change the stats.
+
+The look is a small set of ids (`src/character.js`), saved on this computer and ready to send to
+other players later: `toWire()` packs a racer (look and parts), and `fromWire()` checks one that
+came from someone else, so a strange or broken message still builds a normal racer.
+
+## Split screen
+
+Up to four players on one computer, each with their own part of the screen, camera and numbers
+(lap, time, place, speed, power-up). Two players share it top and bottom; three or four get a
+quarter each. Player 1 builds their racer in the garage and drives with the keyboard and any
+controller nobody else has.
+
+Friends join on the map screen: press **Select** (Back, Share or −) on a controller, or
+**Right Shift** to drive with the arrow keys (Right Shift = hop and drift, / = power-up; player 1
+then keeps WASD, Space, Q and E). **Add player** does the same with the mouse. Each friend gets a
+random driver and parts: their power-up button (or **Shuffle**) picks new ones, and Select again
+(or **Leave**) leaves. Their racers are kept on this computer for next time. The race ends when
+everyone here has finished; Start or R races again.
+
+Every kart throws its own sparks, dust and skid marks. More screens mean more to draw, so far
+scenery thins out sooner; press G for Low graphics on a slower computer.
+
 ## Maps
 
 - **Lollipop Loop** and **The Long Way Home**: shorter tracks with ramps, kickers and curved jumps.
@@ -46,19 +75,24 @@ A canyon jump sizes its gap to where the road crosses the canyon.
 | --- | --- |
 | `src/tuning.js` | The numbers that decide how the kart feels |
 | `src/kart.js` | Driving rules: speed, steering, hop, drift, boost, walls |
+| `src/racers.js` | Everyone in a race: who they are (build, look, who drives them), grid places, laps |
 | `src/powers.js` | Power-ups: names, how long they last, where the cubes are |
 | `src/garage.js` | The parts, the eight stats, how they change the driving, and the garage screen |
-| `src/racer.js` | 3D models: vehicles with their wheels, engines and gliders, and the driver |
+| `src/character.js` | Your driver's look and the kart's paint: the choices, the name rules, saving and sending |
+| `src/racer.js` | 3D models: vehicles with their wheels, engines and gliders, paint, and the driver |
 | `src/maps.js` | The built-in maps, and turning drawings into tracks |
 | `src/menu.js` | The draw and vote screens before a race |
 | `src/track.js` | Builds a smooth road from a map's points |
-| `src/input.js` | Controller and keyboard |
-| `src/scene.js` | Lights, camera, effects and drawing each frame |
+| `src/input.js` | Controller and keyboard, and which player each one belongs to |
+| `src/players.js` | The players on this computer (split screen): joining, leaving, guests' racers |
+| `src/scene.js` | Lights, a chase camera per player, effects and drawing each frame |
 | `src/world.js` | The world: sky, ground, road, canyons, rivers, bridges, ramps, trees and props |
 | `src/effects.js` | Sparks, smoke, dust, skid marks, and the glow and motion blur |
 | `assets/` | 3D models made in Blender: 12 kinds of tree and prop (5 versions each) and the 6 vehicles |
 | `art/` | The Blender scripts that make `assets/`, and preview pictures |
 | `src/main.js` | Game loop, laps, on-screen text |
+| `src/minimap.js` | The minimap: the whole track from above, with a marker for every racer |
+| `src/dummies.js` | Stand-in racers for trying the minimap: open the game with `?dummies=3` |
 
 ## Remaking the 3D models
 
@@ -76,5 +110,6 @@ Add `--preview out.png` to either script to render a picture of what it made.
 
 - Coins
 - Power-ups that affect other racers
-- Computer racers, then split-screen multiplayer
+- Computer racers
+- Guests picking their own parts and driver in the garage (they get random ones now)
 - Sound and music

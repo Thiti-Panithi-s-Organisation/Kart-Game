@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { colorHex, defaultLook, readLook } from './character.js';
 
 // Glossy toy plastic. The old name stays so the parts below read the same.
 const lambert = (color, more) => new THREE.MeshStandardMaterial({ color, roughness: 0.38, metalness: 0.05, ...more });
@@ -21,14 +23,15 @@ const ball = (r) => new THREE.SphereGeometry(r, 20, 16);
 
 // The vehicle bodies are modelled in Blender (art/build_karts.py -> assets/karts.glb).
 // Here, for each one: its wheels [x, z, radius, steers], where the driver sits (raised by dy,
-// at z), where the engine goes and how far apart its two pipes are.
+// at z), where the engine goes, how far apart its two pipes are, and the Blender materials that
+// take the main paint and the trim colour.
 const VEHICLES = {
-  kart: { wheels: [[-0.82, 0.95, 0.34, 1], [0.82, 0.95, 0.34, 1], [-0.88, -0.9, 0.4], [0.88, -0.9, 0.4]], seat: [-0.45, -0.3], engine: [0, 0.55, -1.3], pipes: 0.4 },
-  moto: { wheels: [[0, 1.15, 0.5, 1], [0, -1.05, 0.5]], seat: [0.05, -0.35], engine: [0, 0.6, -0.55], pipes: 0.24 },
-  muscle: { wheels: [[-0.9, 1.05, 0.45, 1], [0.9, 1.05, 0.45, 1], [-0.92, -1.05, 0.48], [0.92, -1.05, 0.48]], seat: [-0.15, -0.2], engine: [0, 0.5, -1.65], pipes: 0.55 },
-  truck: { wheels: [[-1.15, 1.0, 0.75, 1], [1.15, 1.0, 0.75, 1], [-1.15, -1.0, 0.75], [1.15, -1.0, 0.75]], seat: [0.55, -0.2], engine: [0, 1.0, -1.5], pipes: 0.6 },
-  racer: { wheels: [[-0.95, 1.2, 0.38, 1], [0.95, 1.2, 0.38, 1], [-0.98, -1.0, 0.46], [0.98, -1.0, 0.46]], seat: [-0.4, -0.25], engine: [0, 0.55, -1.35], pipes: 0.25 },
-  buggy: { wheels: [[-0.95, 1.0, 0.55, 1], [0.95, 1.0, 0.55, 1], [-0.98, -0.95, 0.58], [0.98, -0.95, 0.58]], seat: [0.05, -0.2], engine: [0, 0.85, -1.15], pipes: 0.4 },
+  kart: { wheels: [[-0.82, 0.95, 0.34, 1], [0.82, 0.95, 0.34, 1], [-0.88, -0.9, 0.4], [0.88, -0.9, 0.4]], seat: [-0.45, -0.3], engine: [0, 0.55, -1.3], pipes: 0.4, paint: 'kart_red', trim: 'kart_white' },
+  moto: { wheels: [[0, 1.15, 0.5, 1], [0, -1.05, 0.5]], seat: [0.05, -0.35], engine: [0, 0.6, -0.55], pipes: 0.24, paint: 'moto_blue', trim: 'moto_yellow' },
+  muscle: { wheels: [[-0.9, 1.05, 0.45, 1], [0.9, 1.05, 0.45, 1], [-0.92, -1.05, 0.48], [0.92, -1.05, 0.48]], seat: [-0.15, -0.2], engine: [0, 0.5, -1.65], pipes: 0.55, paint: 'muscle_orange', trim: 'muscle_stripe' },
+  truck: { wheels: [[-1.15, 1.0, 0.75, 1], [1.15, 1.0, 0.75, 1], [-1.15, -1.0, 0.75], [1.15, -1.0, 0.75]], seat: [0.55, -0.2], engine: [0, 1.0, -1.5], pipes: 0.6, paint: 'truck_green', trim: 'shock' },
+  racer: { wheels: [[-0.95, 1.2, 0.38, 1], [0.95, 1.2, 0.38, 1], [-0.98, -1.0, 0.46], [0.98, -1.0, 0.46]], seat: [-0.4, -0.25], engine: [0, 0.55, -1.35], pipes: 0.25, paint: 'race_red', trim: 'race_white' },
+  buggy: { wheels: [[-0.95, 1.0, 0.55, 1], [0.95, 1.0, 0.55, 1], [-0.98, -0.95, 0.58], [0.98, -0.95, 0.58]], seat: [0.05, -0.2], engine: [0, 0.85, -1.15], pipes: 0.4, paint: 'buggy_yellow', trim: 'buggy_cage' },
 };
 const bodies = {};
 
@@ -252,8 +255,125 @@ const WING_SHAPES = {
   },
 };
 
+// --- The driver: a body, a skin colour, eyes and something on top. Measured in the seat's space:
+// where the top of the head is, where the eyes go [y, z], and how wide a hat should be.
+const DRIVER_BODIES = {
+  blob: { top: 1.96, eyes: [1.5, 0.2], hat: 0.5, make: (skin) => withScale(new THREE.Mesh(ball(0.55), skin), 1, 1.2, 1, 1.3) },
+  bean: { top: 2.05, eyes: [1.6, 0.12], hat: 0.42, make: (skin) => withScale(new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.55, 8, 20), skin), 1, 1, 1, 1.35) },
+  cube: { top: 1.7, eyes: [1.3, 0.18], hat: 0.52, make: (skin) => withScale(new THREE.Mesh(new RoundedBoxGeometry(1, 1, 0.9, 4, 0.22), skin), 1, 1, 1, 1.2) },
+  round: { top: 1.77, eyes: [1.35, 0.3], hat: 0.55, make: (skin) => withScale(new THREE.Mesh(ball(0.62), skin), 1.12, 0.92, 1, 1.2) },
+};
+
+function withScale(mesh, x, y, z, height) {
+  mesh.scale.set(x, y, z);
+  mesh.position.set(0, height, -0.25);
+  mesh.castShadow = true;
+  return mesh;
+}
+
+// One eye: white, a pupil looking forward and a shine.
+function addEye(parent, r, x = 0, y = 0) {
+  add(parent, ball(r), 0xffffff, x, y, 0);
+  add(parent, ball(r * 0.46), 0x1a1626, x, y, r * 0.83);
+  add(parent, ball(r * 0.17), 0xffffff, x + r * 0.17, y + r * 0.2, r * 1.25);
+}
+
+const EYES = {
+  one: (eye) => addEye(eye, 0.24),
+  two: (eye) => { for (const x of [-0.19, 0.19]) addEye(eye, 0.15, x); },
+  three: (eye) => { for (const [x, y] of [[-0.25, -0.02], [0, 0.07], [0.25, -0.02]]) addEye(eye, 0.12, x, y); },
+  visor(eye) {
+    const geo = new THREE.CapsuleGeometry(0.13, 0.5, 6, 16);
+    geo.rotateZ(Math.PI / 2);
+    const visor = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x1a1626, roughness: 0.1, metalness: 0.6 }));
+    visor.scale.z = 0.6;
+    eye.add(visor);
+    const glint = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.03, 0.02),
+      new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x00e5ff, emissiveIntensity: 1.5 }));
+    glint.position.set(0, 0.02, 0.08);
+    eye.add(glint);
+  },
+};
+
+// Hats sit on the top of the head; r is how wide the head is there.
+const dome = (r) => new THREE.SphereGeometry(r, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+const HATS = {
+  antenna(hat, r, color, skin) {
+    add(hat, new THREE.CylinderGeometry(0.03, 0.03, 0.5), skin.clone().multiplyScalar(0.75), 0, 0.14, 0);
+    add(hat, ball(0.13), color, 0, 0.44, 0);
+  },
+  cap(hat, r, color) {
+    add(hat, dome(r), color, 0, -0.3, 0).scale.y = 0.8;
+    add(hat, new THREE.CylinderGeometry(r * 0.6, r * 0.6, 0.05, 20), color, 0, -0.28, r * 0.85).scale.z = 0.8;
+    add(hat, ball(0.06), 0xfff6e6, 0, 0.1, 0);
+  },
+  beanie(hat, r, color) {
+    add(hat, dome(r * 1.03), color, 0, -0.32, 0);
+    const band = add(hat, new THREE.TorusGeometry(r * 1.02, 0.07, 8, 28), 0xfff6e6, 0, -0.3, 0);
+    band.rotation.x = Math.PI / 2;
+    add(hat, ball(0.15), 0xfff6e6, 0, r * 1.03 - 0.22, 0);
+  },
+  crown(hat, r, color) {
+    const gold = { roughness: 0.25, metalness: 0.7, side: THREE.DoubleSide };
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.62, r * 0.55, 0.22, 20, 1, true), lambert(color, gold));
+    ring.position.y = 0.02;
+    hat.add(ring);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const point = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.2, 8), lambert(color, gold));
+      point.position.set(Math.sin(a) * r * 0.6, 0.22, Math.cos(a) * r * 0.6);
+      hat.add(point);
+      add(hat, ball(0.04), 0xff3d4a, Math.sin(a) * r * 0.63, 0.02, Math.cos(a) * r * 0.63);
+    }
+  },
+  horns(hat, r, color) {
+    for (const side of [-1, 1]) {
+      const horn = add(hat, new THREE.ConeGeometry(0.1, 0.42, 12), color, side * r * 0.55, 0.05, 0);
+      horn.rotation.z = -side * 0.45;
+    }
+  },
+  none() {},
+};
+
+function buildDriver(look) {
+  const shape = DRIVER_BODIES[look.body] || DRIVER_BODIES.blob;
+  const skin = new THREE.Color(colorHex(look.skin) ?? 0xb79ced);
+  const driver = new THREE.Group();
+  driver.add(shape.make(lambert(skin)));
+  const eye = new THREE.Group();
+  eye.position.set(0, ...shape.eyes);
+  driver.add(eye);
+  (EYES[look.eyes] || EYES.one)(eye);
+  const hat = new THREE.Group();
+  hat.position.set(0, shape.top, -0.25);
+  driver.add(hat);
+  (HATS[look.hat] || HATS.none)(hat, shape.hat, colorHex(look.hatColor) ?? 0xffc93c, skin);
+  return { driver, eye };
+}
+
+// The vehicle's own paint swapped for the chosen colours. The bodies share their materials, so the
+// repainted copies are kept here and shared too: one per material and colour, never thrown away.
+const repainted = new Map();
+function repaint(body, v, look) {
+  const swaps = { [v.paint]: colorHex(look.paint), [v.trim]: colorHex(look.trim) };
+  body.traverse((o) => {
+    if (!o.isMesh) return;
+    const hex = swaps[o.material.name];
+    if (hex == null) return;
+    const key = `${o.material.name}:${hex}`;
+    if (!repainted.has(key)) {
+      const m = o.material.clone();
+      m.color.setHex(hex);
+      repainted.set(key, m);
+    }
+    o.material = repainted.get(key);
+  });
+}
+
 // choice: { vehicle, engine, wheels, glider } part ids
-export function buildRacer({ vehicle, engine: engineId, wheels: wheelId, glider }) {
+// look: the driver and paint from character.js (left out: the default look)
+export function buildRacer({ vehicle, engine: engineId, wheels: wheelId, glider }, look = defaultLook('')) {
+  look = readLook(look, '');
   const v = VEHICLES[vehicle] || VEHICLES.kart;
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -274,30 +394,22 @@ export function buildRacer({ vehicle, engine: engineId, wheels: wheelId, glider 
   body.position.y = lift;
   body.add(bodies[vehicle].clone()); // keeps its Blender placement
 
-  // The driver: a one-eyed blob
+  // The driver, sat in the seat, and the kart's own paint.
   const [dy, dz] = v.seat;
-  const driver = new THREE.Group();
+  const { driver, eye } = buildDriver(look);
   driver.position.set(0, dy, dz + 0.25);
   body.add(driver);
-  add(driver, ball(0.55), 0xb79ced, 0, 1.3, -0.25).scale.y = 1.2;
-  const eye = new THREE.Group();
-  eye.position.set(0, 1.5, 0.2);
-  driver.add(eye);
-  add(eye, ball(0.24), 0xffffff);
-  add(eye, ball(0.11), 0x1a1626, 0, 0, 0.2);
-  add(eye, ball(0.04), 0xffffff, 0.04, 0.05, 0.3); // a shine in the eye
-  add(driver, new THREE.CylinderGeometry(0.03, 0.03, 0.5), 0x8a6fc9, 0, 2.1, -0.25);
-  add(driver, ball(0.13), 0xffc93c, 0, 2.4, -0.25);
+  repaint(body, v, look);
 
   // The engine, and boost flames that glow: a hot core inside a coloured shell.
   const engine = new THREE.Group();
   engine.position.set(...v.engine);
   body.add(engine);
-  const look = (ENGINE_LOOKS[engineId] || ENGINE_LOOKS.standard)(engine, v.pipes);
-  const flames = look.exits.map((at) => {
+  const engineLook = (ENGINE_LOOKS[engineId] || ENGINE_LOOKS.standard)(engine, v.pipes);
+  const flames = engineLook.exits.map((at) => {
     const f = new THREE.Group();
     f.position.copy(at);
-    for (const [r, len, color, glow] of [[0.24, 1.5, look.colors[0], 2.5], [0.12, 0.9, look.colors[1], 5]]) {
+    for (const [r, len, color, glow] of [[0.24, 1.5, engineLook.colors[0], 2.5], [0.12, 0.9, engineLook.colors[1], 5]]) {
       const geo = new THREE.ConeGeometry(r, len, 12);
       geo.rotateX(-Math.PI / 2);
       geo.translate(0, 0, -len / 2);
@@ -321,7 +433,7 @@ export function buildRacer({ vehicle, engine: engineId, wheels: wheelId, glider 
   const leaves = (WING_SHAPES[glider] || WING_SHAPES.leaf)(wings);
   root.add(wings);
 
-  return { root, body, wheels, flames, flameColors: look.colors, bubble, wings, leaves, eye };
+  return { root, body, wheels, flames, flameColors: engineLook.colors, bubble, wings, leaves, eye, driver };
 }
 
 // Wings flap, and the driver blinks now and then.
@@ -400,17 +512,42 @@ export function createShowroom(canvas) {
   camera.lookAt(0, 1.6, 0);
   let racer = null;
   let time = 0;
+  // Choosing the driver's look moves the camera in on the driver; anything else shows the racer.
+  // The close-up looks at the middle of the driver, from a little above and to one side (the
+  // steering wheel is right in front of the face).
+  const views = { racer: [new THREE.Vector3(0, 3.8, 10), new THREE.Vector3(0, 1.6, 0)],
+    driver: [new THREE.Vector3(), new THREE.Vector3()] };
+  let view = 'racer';
+  let spin = 0.6;
+  const aim = views.racer[1].clone();
 
   return {
-    show(choice) {
+    show(choice, look) {
       if (racer) throwAway(racer.root);
-      racer = buildRacer(choice);
+      racer = buildRacer(choice, look);
       racer.root.traverse((o) => { o.castShadow = o.isMesh && o.material.blending !== THREE.AdditiveBlending; });
       scene.add(racer.root);
+      racer.root.rotation.y = 0;
+      racer.root.updateMatrixWorld(true);
+      const head = new THREE.Box3().setFromObject(racer.driver).getCenter(new THREE.Vector3());
+      head.x = 0;
+      views.driver[1].copy(head).add(new THREE.Vector3(0, 0.25, 0));
+      views.driver[0].copy(head).add(new THREE.Vector3(0, 2.4, 4.6));
     },
+    focus(on) { view = views[on] ? on : 'racer'; },
     draw(dt) {
       time += dt;
-      racer.root.rotation.y = 0.6 + time * 0.6;
+      const ease = 1 - Math.exp(-dt * 6);
+      // The racer turns slowly; looking at the driver it swings round to show the face.
+      if (view === 'driver') {
+        const front = Math.round(spin / (Math.PI * 2)) * Math.PI * 2 - 0.7 + Math.sin(time * 0.7) * 0.2;
+        spin += (front - spin) * ease;
+      } else spin += dt * 0.6;
+      racer.root.rotation.y = spin;
+      racer.wings.visible = view !== 'driver'; // the glider would hide the driver's face
+      camera.position.lerp(views[view][0], ease);
+      aim.lerp(views[view][1], ease);
+      camera.lookAt(aim);
       animateRacer(racer, time);
       renderer.render(scene, camera);
     },

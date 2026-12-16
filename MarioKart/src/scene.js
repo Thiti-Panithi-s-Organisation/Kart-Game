@@ -1,4 +1,6 @@
-// Everything you see: the world, the kart, effects and the chase camera.
+// Everything you see: the world, the karts, effects and the chase cameras.
+// Every racer's kart is posed and gets its own sparks, dust and shadow. Each player on this computer
+// gets a screen of their own (split screen): a camera that chases their kart, with its own shake.
 // What the track is made of is in world.js; particles and screen effects are in effects.js.
 
 import * as THREE from 'three';
@@ -12,16 +14,35 @@ const SPARKS = ['#fff4d6', '#3dff8a', '#ffd21f', '#ff3df0']; // dust, then boost
 const QUALITY_KEY = 'kart-graphics';
 const CONFETTI = ['#ff2d55', '#ffcc00', '#00c2ff', '#7c4dff', '#00e676', '#ff6d00'];
 
-// Most triangles to draw in a frame, shadows included. Far scenery thins out to stay under.
+// Most triangles to draw in a frame, shadows and every screen included. Far scenery thins out to stay under.
 const TRIANGLES_HIGH = 1_000_000;
 const TRIANGLES_LOW = 400_000;
 const LOW_EXPOSURE = 1.15;
+export const MAX_SCREENS = 4;
+
+// Where each screen goes, as fractions of the window from the top left: [left, top, width, height].
+// Two players share it top and bottom, so each still sees far down the road; three or four get a
+// quarter each (with three, the empty quarter is left for the minimap).
+export function layout(count) {
+  if (count <= 1) return [[0, 0, 1, 1]];
+  if (count === 2) return [[0, 0, 1, 0.5], [0, 0.5, 1, 0.5]];
+  return [[0, 0, 0.5, 0.5], [0.5, 0, 0.5, 0.5], [0, 0.5, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]].slice(0, count);
+}
+
+// A screen wider than 16:9 (two players, top and bottom) keeps the same view to the sides as a
+// full screen and loses some height, instead of stretching sideways like a fish-eye lens.
+const WIDEST = 16 / 9;
+function fitFov(fov, aspect) {
+  if (aspect <= WIDEST) return fov;
+  const half = Math.tan((fov * Math.PI) / 360) * WIDEST;
+  return (Math.atan(half / aspect) * 360) / Math.PI;
+}
 
 export function createScene() {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 1.05;
-  renderer.info.autoReset = false; // counted per frame, across the glow passes too
+  renderer.info.autoReset = false; // counted per frame, across the glow passes and every screen
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap; // crisp edges
   document.body.prepend(renderer.domElement);
@@ -37,22 +58,50 @@ export function createScene() {
   scene.add(sun, sun.target);
   const pmrem = new THREE.PMREMGenerator(renderer);
 
-  const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 2500);
   let high = localStorage.getItem(QUALITY_KEY) !== 'low';
-  let post = null;
+
+  // One per player on this computer. Each has its own camera, glow and motion blur, and remembers
+  // how its camera has been moving, so the chase stays smooth.
+  const newScreen = () => ({
+    camera: new THREE.PerspectiveCamera(65, 1, 0.1, 2500),
+    fov: 65,
+    post: null,
+    rect: [0, 0, 1, 1], // CSS pixels: left, top, width, height
+    heading: null,
+    y: 0,
+    pitch: 0, // follows the kart round a loop
+    close: 0, // 1 when the camera has moved in for a loop
+    look: new THREE.Vector3(),
+    fallCamera: null, // stands beside the loop during a wipeout
+    shake: 0,
+  });
+  let screens = [newScreen()];
+
   const resize = () => {
     renderer.setPixelRatio(Math.min(devicePixelRatio, high ? 1.5 : 1)); // 2x on retina screens costs a lot for little
     renderer.setSize(innerWidth, innerHeight);
-    camera.aspect = innerWidth / innerHeight;
-    camera.updateProjectionMatrix();
-    post?.setSize(innerWidth, innerHeight);
+    layout(screens.length).forEach(([l, t, w, h], i) => {
+      const s = screens[i];
+      // Whole pixels, so neighbouring screens meet without a gap or an overlap.
+      const left = Math.round(l * innerWidth);
+      const top = Math.round(t * innerHeight);
+      s.rect = [left, top, Math.round((l + w) * innerWidth) - left, Math.round((t + h) * innerHeight) - top];
+      s.camera.aspect = s.rect[2] / s.rect[3];
+      s.camera.updateProjectionMatrix();
+      s.post?.setSize(s.rect[2], s.rect[3]);
+    });
+  };
+  const makePosts = () => {
+    for (const s of screens) {
+      s.post?.dispose?.();
+      s.post = createPost(renderer, scene, s.camera, high);
+    }
   };
   const applyQuality = () => {
     sun.shadow.mapSize.setScalar(high ? 4096 : 1536);
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
-    post?.dispose?.();
-    post = createPost(renderer, scene, camera, high);
+    makePosts();
     renderer.toneMappingExposure = high ? 1.05 : LOW_EXPOSURE; // no glow on low: a little brighter instead
     resize();
   };
@@ -62,7 +111,8 @@ export function createScene() {
   let props = null;
   const ready = Promise.all([loadProps().then((p) => { props = p; }), loadKarts()]);
 
-  let kart = null;
+  // Every racer's kart, by racer id: { model, key, shadow, wrecked, finished }
+  const karts = new Map();
   let track = null;
   let world = null;
   let sky = null;
@@ -70,24 +120,12 @@ export function createScene() {
   const glow = createParticles(scene, { max: 2500, glow: true });
   const smoke = createParticles(scene, { max: 1800 });
   const skids = createSkids(scene);
-  const shadow = blobShadow();
-  scene.add(shadow);
 
   let frame = 0; // counts frames, for jobs done every few
   let detail = 1; // how far scenery reaches, 0.3 to 1
-  let triangles = 0; // drawn last frame, shadows included
-  let camHeading = null;
-  let camY = 0;
-  let camPitch = 0; // follows the kart round a loop
-  let close = 0; // 1 when the camera has moved in for a loop
-  const look = new THREE.Vector3();
-  let wingSize = 0;
+  let triangles = 0; // drawn last frame, shadows and every screen included
   let clock = 0;
-  let wrecked = false;
-  let fallCamera = null; // stands beside the loop during a wipeout
-  let shake = 0;
   let dustColor = '#ffffff';
-  let wasFinished = false;
 
   function burst(x, y, z, count, o) {
     for (let i = 0; i < count; i++) {
@@ -103,10 +141,204 @@ export function createScene() {
     }
   }
 
+  const partIds = (choice) => Object.fromEntries(Object.entries(choice).map(([kind, part]) => [kind, part.id]));
+
+  function makeKart(choice, look) {
+    const k = buildRacer(partIds(choice), look);
+    k.wingSize = 0;
+    scene.add(k.root);
+    return k;
+  }
+
+  // Puts a kart where its racer is, and moves its wheels, wings, flames and bubble.
+  // info: { boosting, gliding, active, wrecked }
+  function pose(k, { x, y, z, heading, lean, pitch, steer, speed }, info, T, dt) {
+    k.root.position.set(x, y, z);
+    k.root.rotation.set(-pitch, heading + lean, info.gliding ? steer * 0.3 : 0, 'YXZ');
+    k.root.visible = !info.wrecked;
+
+    // Wings spring open in the air and fold away on landing.
+    k.wingSize += ((info.gliding ? 1 : 0) - k.wingSize) * (1 - Math.exp(-12 * dt));
+    k.wings.visible = k.wingSize > 0.03;
+    k.wings.scale.setScalar(Math.max(0.03, k.wingSize));
+    animateRacer(k, clock);
+    k.body.rotation.z = steer * Math.min(1, speed / T.topSpeed) * 0.07;
+    k.body.rotation.x = info.boosting ? -0.06 : 0;
+    for (const w of k.wheels) {
+      w.spin.rotation.x += (speed * dt) / w.radius;
+      w.tyre.color.set(info.active.paws ? 0xff8a1c : 0x221d2e);
+      if (w.front) w.pivot.rotation.y = -steer * 0.45;
+    }
+    for (const f of k.flames) {
+      f.visible = info.boosting;
+      f.scale.set(1, 1, 0.7 + Math.random() * 0.7);
+    }
+    k.bubble.visible = info.active.bubble > 0;
+    k.bubble.rotation.y += dt;
+  }
+
+  // One racer's kart and everything it throws up: sparks, dust, skids, flames, bursts, its shadow.
+  function drawKart(r, dt) {
+    const e = karts.get(r.id);
+    if (!e) return;
+    const { x, y, z, heading, lean, speed } = r.view;
+    const fx = r.fx || {};
+    const fwd = [Math.sin(heading + lean), Math.cos(heading + lean)];
+    const rear = (side) => [x - fwd[0] * 0.85 - fwd[1] * side, z - fwd[1] * 0.85 + fwd[0] * side];
+
+    // A wipeout ends in a burst of confetti.
+    if (r.wrecked && !e.wrecked) burst(x, y + 1, z, 90, { color: CONFETTI, speed: 14, size: 0.45, life: 1.2 });
+    e.wrecked = r.wrecked;
+    pose(e.model, r.view, r, r.T, dt);
+
+    const onGround = r.grounded && !r.looping && !r.crashing;
+    if (r.drifting && onGround) {
+      for (const side of [-0.95, 0.95]) {
+        const [wx, wz] = rear(side);
+        const tier = r.tier;
+        glow.spawn({
+          x: wx, y: y + 0.15, z: wz, vx: -fwd[0] * 4 + (Math.random() - 0.5) * 6, vy: 2 + Math.random() * 3,
+          vz: -fwd[1] * 4 + (Math.random() - 0.5) * 6, life: 0.35, size: tier ? 0.3 + tier * 0.06 : 0.18,
+          color: SPARKS[tier], bright: tier ? 4 : 1.5, gravity: 14,
+        });
+        if (Math.random() < 0.6) {
+          smoke.spawn({
+            x: wx, y: y + 0.3, z: wz, vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random(), vz: (Math.random() - 0.5) * 2,
+            life: 0.9, size: 0.7, end: 2.6, color: '#ffffff', alpha: 0.35, drag: 2,
+          });
+        }
+      }
+    }
+    if (r.onGrass && onGround && speed > 6 && Math.random() < 0.7) {
+      const [wx, wz] = rear(Math.random() < 0.5 ? -0.95 : 0.95);
+      smoke.spawn({
+        x: wx, y: y + 0.3, z: wz, vx: -fwd[0] * 3 + (Math.random() - 0.5) * 3, vy: 1.5 + Math.random() * 2,
+        vz: -fwd[1] * 3 + (Math.random() - 0.5) * 3, life: 0.8, size: 0.6, end: 2.2, color: dustColor, alpha: 0.6, gravity: 2, drag: 2,
+      });
+    }
+    skids.mark(r.drifting && onGround && y < 0.2 ? [rear(-0.95), rear(0.95)] : [null, null], 0, r.id);
+    if (r.boosting && !r.wrecked) {
+      for (const f of e.model.flames) {
+        const p = f.getWorldPosition(new THREE.Vector3());
+        glow.spawn({
+          x: p.x - fwd[0] * 0.6, y: p.y, z: p.z - fwd[1] * 0.6,
+          vx: -fwd[0] * (8 + Math.random() * 4) + (Math.random() - 0.5) * 2, vy: (Math.random() - 0.3) * 2,
+          vz: -fwd[1] * (8 + Math.random() * 4) + (Math.random() - 0.5) * 2,
+          life: 0.25, size: 0.55, end: 0.1, color: e.model.flameColors[Math.random() < 0.5 ? 0 : 1], bright: 3,
+        });
+      }
+    }
+    if (fx.landed) burst(x, y + 0.2, z, 26, { system: smoke, color: dustColor, speed: 7, lift: 0.25, size: 0.9, end: 2.8, life: 0.9, gravity: 1, drag: 2.5, bright: 1, alpha: 0.6 });
+    if (fx.bump) burst(x + fwd[0] * 1.2, y + 0.8, z + fwd[1] * 1.2, 14, { color: '#ffe14d', speed: 6, size: 0.25, life: 0.4 });
+    if (fx.boosted) burst(x - fwd[0] * 1.5, y + 0.6, z - fwd[1] * 1.5, 10 + fx.boosted * 8, { color: SPARKS[fx.boosted], speed: 7, size: 0.35 });
+    if (fx.used) burst(x, y + 1.2, z, 50, { color: POWERS[fx.used].color, speed: 9, size: 0.4, life: 0.7 });
+    if (fx.airJump) burst(x, y + 0.1, z, 24, { color: ['#ffffff', '#bfe9ff'], speed: 6, size: 0.35, life: 0.45, gravity: 2, lift: -0.4 });
+    if (fx.pad) burst(x - fwd[0], y + 0.4, z - fwd[1], 30, { color: ['#00e5ff', '#ffffff'], speed: 8, size: 0.35, lift: 0.6 });
+    if (r.finished && !e.finished) burst(x, y + 2, z, 160, { color: CONFETTI, speed: 16, size: 0.5, life: 2.2, gravity: 6, lift: 1.4 });
+    if (r.finished && Math.random() < 0.5) {
+      burst(x + (Math.random() - 0.5) * 10, y + 7, z + (Math.random() - 0.5) * 10, 3, { color: CONFETTI, speed: 3, size: 0.4, life: 2, gravity: 3 });
+    }
+    e.finished = r.finished;
+
+    // The kart's own soft shadow, so you can always tell where you will land.
+    const shadow = e.shadow;
+    if (track && !r.looping && !r.crashing && !r.wrecked) {
+      const ground = track.locate(x, z, r.branch ?? -1).ground;
+      const height = Math.max(0, y - ground);
+      shadow.visible = true;
+      shadow.position.set(x, ground + 0.1, z);
+      shadow.rotation.y = heading + lean;
+      shadow.scale.setScalar(1 + height * 0.08);
+      shadow.material.opacity = 0.55 * Math.max(0.25, 1 - height / 25);
+    } else shadow.visible = false;
+  }
+
+  // Moves a screen's camera after its kart. The camera turns a little later than the kart: that
+  // lag is what feels smooth. r: the kart's info, as for drawKart; f: { nearLoop, snapCamera }
+  function aim(s, r, f, dt) {
+    const { x, y, z, heading, pitch, speed } = r.view;
+    const { T } = r;
+    const fx = r.fx || {};
+    const camera = s.camera;
+    if (fx.landed) s.shake = Math.min(1, s.shake + 0.45);
+    if (fx.bump) s.shake = Math.min(1, s.shake + Math.min(0.7, fx.bump / 25));
+    if (fx.wiped) s.shake = 1;
+    if (fx.pad) s.shake = Math.min(1, s.shake + 0.25);
+
+    if (s.heading === null || f.snapCamera) s.heading = heading;
+    if (f.snapCamera) s.y = y;
+    s.y += (y - s.y) * (1 - Math.exp(-5 * dt)); // small hops barely move it
+    s.heading += (heading - s.heading) * (1 - Math.exp(-6 * dt));
+    const sx = Math.sin(s.heading);
+    const sz = Math.cos(s.heading);
+    // In a loop the camera rolls over with the kart, close in so it stays inside.
+    if (r.looping) s.y = y;
+    const wantPitch = r.looping ? pitch : 0;
+    if (wantPitch < s.pitch - Math.PI || f.snapCamera) s.pitch -= Math.PI * 2 * Math.round((s.pitch - wantPitch) / (Math.PI * 2));
+    s.pitch += (wantPitch - s.pitch) * (1 - Math.exp(-(r.crashing ? 4 : 10) * dt));
+    // Never trail far behind, except while falling, when it rolls upright gently.
+    if (r.looping) s.pitch = Math.min(wantPitch + 0.35, Math.max(wantPitch - 0.35, s.pitch));
+    s.close += ((f.nearLoop ? 1 : 0) - s.close) * (1 - Math.exp(-(f.nearLoop ? 7 : 3) * dt));
+    const away = T.camDistance + (Math.min(4.8, T.camDistance) - T.camDistance) * s.close;
+    const up = 3.6 - 0.6 * s.close;
+    const ps = Math.sin(s.pitch);
+    const pc = Math.cos(s.pitch);
+    const place = (ahead, above, to) => to.set(
+      x + sx * (ahead * pc - above * ps),
+      s.y + ahead * ps + above * pc,
+      z + sz * (ahead * pc - above * ps),
+    );
+    place(-away, up, camera.position);
+    // Never under the ground. Down the mine that is the mine's floor, and under its roof too.
+    const floor = track && r.branch >= 0 ? track.locate(x, z, r.branch).ground : 0;
+    camera.position.y = Math.max(floor + 0.8, camera.position.y);
+    if (floor < -5) camera.position.y = Math.min(camera.position.y, floor + TUNNEL_HEIGHT - 1);
+    place(5, 1.3, s.look);
+    camera.up.set(-sx * ps, pc, -sz * ps);
+    if (r.crashing) {
+      s.fallCamera ??= new THREE.Vector3(x + sz * 15 - sx * 9, Math.max(6, y + 8), z - sx * 15 - sz * 9);
+      camera.position.copy(s.fallCamera);
+      camera.up.set(0, 1, 0);
+      s.look.set(x, y + 1, z);
+    } else s.fallCamera = null;
+    // Shake after bumps and hard landings.
+    s.shake = Math.max(0, s.shake - dt * 1.8);
+    if (s.shake > 0) {
+      const k = s.shake * s.shake * 0.35;
+      camera.position.x += (Math.random() - 0.5) * k;
+      camera.position.y += (Math.random() - 0.5) * k;
+      camera.position.z += (Math.random() - 0.5) * k;
+    }
+    camera.lookAt(s.look);
+    const fov = 62 + 10 * Math.min(1, Math.max(0, speed / T.topSpeed)) + (r.boosting ? 9 : 0);
+    s.fov += (fov - s.fov) * (1 - Math.exp(-5 * dt));
+    camera.fov = fitFov(s.fov, camera.aspect);
+    camera.updateProjectionMatrix();
+  }
+
+  // Draws one screen into its part of the window.
+  function drawScreen(s, r, dt) {
+    const { x, y, z, speed } = r.view;
+    const [left, top, width, height] = s.rect;
+    const bottom = innerHeight - top - height; // WebGL counts up from the bottom
+    renderer.setViewport(left, bottom, width, height);
+    renderer.setScissor(left, bottom, width, height);
+    world.userData.bands?.(x, z, detail);
+    // The sun follows the kart, so its sharp shadows are always round it. With more than one
+    // screen the shadows are drawn again for each, round that screen's kart.
+    sun.position.set(x + SUN.x * 120, y + SUN.y * 120, z + SUN.z * 120);
+    sun.target.position.set(x, y, z);
+    sky.position.copy(s.camera.position);
+    glow.scale.value = smoke.scale.value = (height * renderer.getPixelRatio()) / (2 * Math.tan((s.camera.fov * Math.PI) / 360));
+    const rush = Math.min(1, Math.max(0, (speed / r.T.topSpeed - 0.75) / 0.35)) * 0.6 + (r.boosting ? 0.5 : 0);
+    s.post.render(dt, Math.min(1, rush));
+  }
+
   return {
     ready,
     root: scene, // for testing and exporting
     renderer,
+    get cameras() { return screens.map((s) => s.camera); },
 
     // Swap to another map.
     load(newTrack, cubes, biomeName = 'meadow') {
@@ -133,12 +365,34 @@ export function createScene() {
       skids.clear();
     },
 
-    // choice: the garage's { vehicle, engine, wheels, glider } parts
-    setRacer(choice) {
-      if (kart) throwAway(kart.root);
-      kart = buildRacer(Object.fromEntries(Object.entries(choice).map(([kind, part]) => [kind, part.id])));
-      scene.add(kart.root);
+    // Everyone in the race: [{ id, build, look }]. build: the garage's { vehicle, engine, wheels,
+    // glider } parts; look: the driver and paint. A kart is only rebuilt when it is new or changed.
+    setRacers(racers) {
+      const keep = new Set(racers.map((r) => r.id));
+      for (const [id, e] of karts) {
+        if (!keep.has(id)) { throwAway(e.model.root); throwAway(e.shadow); karts.delete(id); }
+      }
+      for (const r of racers) {
+        const key = JSON.stringify([partIds(r.build), r.look]);
+        const e = karts.get(r.id);
+        if (e?.key === key) continue;
+        if (e) throwAway(e.model.root);
+        const shadow = e?.shadow || blobShadow();
+        if (!e) scene.add(shadow);
+        karts.set(r.id, { model: makeKart(r.build, r.look), key, shadow, wrecked: false, finished: 0 });
+      }
     },
+
+    // How many players share the window: 1 to 4.
+    setScreens(count) {
+      count = Math.max(1, Math.min(MAX_SCREENS, count));
+      if (count === screens.length) return;
+      while (screens.length > count) screens.pop().post?.dispose?.();
+      while (screens.length < count) screens.push(newScreen());
+      makePosts();
+      resize();
+    },
+    get screens() { return screens.length; },
 
     // G key: trade the glow, speed effects and sharpest shadows for speed.
     toggleQuality() {
@@ -149,186 +403,41 @@ export function createScene() {
     },
     get high() { return high; },
 
-    // view: the kart state, already smoothed between physics steps
-    // info.fx: what happened since the last frame (landed, bump, boosted, used, wiped)
-    render(view, info, T, dt) {
-      const { x, y, z, heading, lean, pitch, steer, speed } = view;
+    // now: every racer's kart, [{ id, view, T, boosting, drifting, tier, active, grounded, gliding,
+    //   looping, crashing, wrecked, onGrass, branch, finished, fx }]
+    //   view: the kart state, already smoothed between physics steps
+    //   fx: what happened since the last frame (landed, bump, boosted, used, wiped, pad, airJump)
+    // follow: one per screen, in screen order, [{ id, nearLoop, snapCamera }]: whose kart it chases
+    render(dt, now, follow) {
       clock += dt;
       wind.value = clock;
-      const fx = info.fx || {};
-      const fwd = [Math.sin(heading + lean), Math.cos(heading + lean)];
-      const rear = (side) => [x - fwd[0] * 0.85 - fwd[1] * side, z - fwd[1] * 0.85 + fwd[0] * side];
-
-      kart.root.position.set(x, y, z);
-      kart.root.rotation.set(-pitch, heading + lean, info.gliding ? steer * 0.3 : 0, 'YXZ');
-      // A wipeout ends in a burst of confetti.
-      if (info.wrecked && !wrecked) burst(x, y + 1, z, 90, { color: CONFETTI, speed: 14, size: 0.45, life: 1.2 });
-      wrecked = info.wrecked;
-      kart.root.visible = !wrecked;
-
-      // Wings spring open in the air and fold away on landing.
-      wingSize += ((info.gliding ? 1 : 0) - wingSize) * (1 - Math.exp(-12 * dt));
-      kart.wings.visible = wingSize > 0.03;
-      kart.wings.scale.setScalar(Math.max(0.03, wingSize));
-      animateRacer(kart, clock);
-      kart.body.rotation.z = steer * Math.min(1, speed / T.topSpeed) * 0.07;
-      kart.body.rotation.x = info.boosting ? -0.06 : 0;
-      for (const w of kart.wheels) {
-        w.spin.rotation.x += (speed * dt) / w.radius;
-        w.tyre.color.set(info.active.paws ? 0xff8a1c : 0x221d2e);
-        if (w.front) w.pivot.rotation.y = -steer * 0.45;
-      }
-      for (const f of kart.flames) {
-        f.visible = info.boosting;
-        f.scale.set(1, 1, 0.7 + Math.random() * 0.7);
-      }
-      kart.bubble.visible = info.active.bubble > 0;
-      kart.bubble.rotation.y += dt;
+      const byId = new Map(now.map((r) => [r.id, r]));
+      for (const r of now) drawKart(r, dt);
       drawCubes(dt);
-
-      // --- Effects ---
-      const onGround = info.grounded && !info.looping && !info.crashing;
-      if (info.drifting && onGround) {
-        for (const side of [-0.95, 0.95]) {
-          const [wx, wz] = rear(side);
-          const tier = info.tier;
-          glow.spawn({
-            x: wx, y: y + 0.15, z: wz, vx: -fwd[0] * 4 + (Math.random() - 0.5) * 6, vy: 2 + Math.random() * 3,
-            vz: -fwd[1] * 4 + (Math.random() - 0.5) * 6, life: 0.35, size: tier ? 0.3 + tier * 0.06 : 0.18,
-            color: SPARKS[tier], bright: tier ? 4 : 1.5, gravity: 14,
-          });
-          if (Math.random() < 0.6) {
-            smoke.spawn({
-              x: wx, y: y + 0.3, z: wz, vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random(), vz: (Math.random() - 0.5) * 2,
-              life: 0.9, size: 0.7, end: 2.6, color: '#ffffff', alpha: 0.35, drag: 2,
-            });
-          }
-        }
-      }
-      if (info.onGrass && onGround && speed > 6 && Math.random() < 0.7) {
-        const [wx, wz] = rear(Math.random() < 0.5 ? -0.95 : 0.95);
-        smoke.spawn({
-          x: wx, y: y + 0.3, z: wz, vx: -fwd[0] * 3 + (Math.random() - 0.5) * 3, vy: 1.5 + Math.random() * 2,
-          vz: -fwd[1] * 3 + (Math.random() - 0.5) * 3, life: 0.8, size: 0.6, end: 2.2, color: dustColor, alpha: 0.6, gravity: 2, drag: 2,
-        });
-      }
-      skids.mark(info.drifting && onGround && y < 0.2 ? [rear(-0.95), rear(0.95)] : [null, null], 0);
-      if (info.boosting && !wrecked) {
-        for (const f of kart.flames) {
-          const p = f.getWorldPosition(new THREE.Vector3());
-          glow.spawn({
-            x: p.x - fwd[0] * 0.6, y: p.y, z: p.z - fwd[1] * 0.6,
-            vx: -fwd[0] * (8 + Math.random() * 4) + (Math.random() - 0.5) * 2, vy: (Math.random() - 0.3) * 2,
-            vz: -fwd[1] * (8 + Math.random() * 4) + (Math.random() - 0.5) * 2,
-            life: 0.25, size: 0.55, end: 0.1, color: kart.flameColors[Math.random() < 0.5 ? 0 : 1], bright: 3,
-          });
-        }
-      }
-      if (fx.landed) {
-        burst(x, y + 0.2, z, 26, { system: smoke, color: dustColor, speed: 7, lift: 0.25, size: 0.9, end: 2.8, life: 0.9, gravity: 1, drag: 2.5, bright: 1, alpha: 0.6 });
-        shake = Math.min(1, shake + 0.45);
-      }
-      if (fx.bump) {
-        burst(x + fwd[0] * 1.2, y + 0.8, z + fwd[1] * 1.2, 14, { color: '#ffe14d', speed: 6, size: 0.25, life: 0.4 });
-        shake = Math.min(1, shake + Math.min(0.7, fx.bump / 25));
-      }
-      if (fx.boosted) burst(x - fwd[0] * 1.5, y + 0.6, z - fwd[1] * 1.5, 10 + fx.boosted * 8, { color: SPARKS[fx.boosted], speed: 7, size: 0.35 });
-      if (fx.used) burst(x, y + 1.2, z, 50, { color: POWERS[fx.used].color, speed: 9, size: 0.4, life: 0.7 });
-      if (fx.wiped) shake = 1;
-      if (fx.airJump) burst(x, y + 0.1, z, 24, { color: ['#ffffff', '#bfe9ff'], speed: 6, size: 0.35, life: 0.45, gravity: 2, lift: -0.4 });
-      if (fx.pad) {
-        burst(x - fwd[0], y + 0.4, z - fwd[1], 30, { color: ['#00e5ff', '#ffffff'], speed: 8, size: 0.35, lift: 0.6 });
-        shake = Math.min(1, shake + 0.25);
-      }
-      if (info.finished && !wasFinished) burst(x, y + 2, z, 160, { color: CONFETTI, speed: 16, size: 0.5, life: 2.2, gravity: 6, lift: 1.4 });
-      if (info.finished && Math.random() < 0.5) {
-        burst(x + (Math.random() - 0.5) * 10, y + 7, z + (Math.random() - 0.5) * 10, 3, { color: CONFETTI, speed: 3, size: 0.4, life: 2, gravity: 3 });
-      }
-      wasFinished = info.finished;
       glow.update(dt);
       smoke.update(dt);
-
-      // The kart's own soft shadow, so you can always tell where you will land.
-      if (track && !info.looping && !info.crashing) {
-        const ground = track.locate(x, z, info.branch ?? -1).ground;
-        const height = Math.max(0, y - ground);
-        shadow.visible = true;
-        shadow.position.set(x, ground + 0.1, z);
-        shadow.rotation.y = heading + lean;
-        shadow.scale.setScalar(1 + height * 0.08);
-        shadow.material.opacity = 0.55 * Math.max(0.25, 1 - height / 25);
-      } else shadow.visible = false;
-
-      // The camera turns a little later than the kart. That lag is what feels smooth.
-      if (camHeading === null || info.snapCamera) camHeading = heading;
-      if (info.snapCamera) camY = y;
-      camY += (y - camY) * (1 - Math.exp(-5 * dt)); // small hops barely move it
-      camHeading += (heading - camHeading) * (1 - Math.exp(-6 * dt));
-      const sx = Math.sin(camHeading);
-      const sz = Math.cos(camHeading);
-      // In a loop the camera rolls over with the kart, close in so it stays inside.
-      if (info.looping) camY = y;
-      const wantPitch = info.looping ? pitch : 0;
-      if (wantPitch < camPitch - Math.PI || info.snapCamera) camPitch -= Math.PI * 2 * Math.round((camPitch - wantPitch) / (Math.PI * 2));
-      camPitch += (wantPitch - camPitch) * (1 - Math.exp(-(info.crashing ? 4 : 10) * dt));
-      // Never trail far behind, except while falling, when it rolls upright gently.
-      if (info.looping) camPitch = Math.min(wantPitch + 0.35, Math.max(wantPitch - 0.35, camPitch));
-      close += ((info.nearLoop ? 1 : 0) - close) * (1 - Math.exp(-(info.nearLoop ? 7 : 3) * dt));
-      const away = T.camDistance + (Math.min(4.8, T.camDistance) - T.camDistance) * close;
-      const up = 3.6 - 0.6 * close;
-      const ps = Math.sin(camPitch);
-      const pc = Math.cos(camPitch);
-      const place = (ahead, above, to) => to.set(
-        x + sx * (ahead * pc - above * ps),
-        camY + ahead * ps + above * pc,
-        z + sz * (ahead * pc - above * ps),
-      );
-      place(-away, up, camera.position);
-      // Never under the ground. Down the mine that is the mine's floor, and under its roof too.
-      const floor = track && info.branch >= 0 ? track.locate(x, z, info.branch).ground : 0;
-      camera.position.y = Math.max(floor + 0.8, camera.position.y);
-      if (floor < -5) camera.position.y = Math.min(camera.position.y, floor + TUNNEL_HEIGHT - 1);
-      place(5, 1.3, look);
-      camera.up.set(-sx * ps, pc, -sz * ps);
-      if (info.crashing) {
-        fallCamera ??= new THREE.Vector3(x + sz * 15 - sx * 9, Math.max(6, y + 8), z - sx * 15 - sz * 9);
-        camera.position.copy(fallCamera);
-        camera.up.set(0, 1, 0);
-        look.set(x, y + 1, z);
-      } else fallCamera = null;
-      // Shake after bumps and hard landings.
-      shake = Math.max(0, shake - dt * 1.8);
-      if (shake > 0) {
-        const s = shake * shake * 0.35;
-        camera.position.x += (Math.random() - 0.5) * s;
-        camera.position.y += (Math.random() - 0.5) * s;
-        camera.position.z += (Math.random() - 0.5) * s;
-      }
-      camera.lookAt(look);
-      const fov = 62 + 10 * Math.min(1, Math.max(0, speed / T.topSpeed)) + (info.boosting ? 9 : 0);
-      camera.fov += (fov - camera.fov) * (1 - Math.exp(-5 * dt));
-      camera.updateProjectionMatrix();
-
-
-      // The sun follows the kart, so its sharp shadows are always round you.
-      sun.position.set(x + SUN.x * 120, y + SUN.y * 120, z + SUN.z * 120);
-      sun.target.position.set(x, y, z);
-      sky.position.copy(camera.position);
       if (world.userData.clouds) world.userData.clouds.rotation.y = clock * 0.004;
+      if (world.userData.pads) world.userData.pads.offset.y = (clock * 2.2) % 1;
+
+      const shown = follow.map((f) => [f, byId.get(f.id)]).filter(([, r]) => r);
       // Keep within the triangle budget: draw less far scenery when over, more when there is room.
+      // Scenery near any screen's kart is kept.
       if ((frame = (frame + 1) % 10) === 0) {
         const budget = high ? TRIANGLES_HIGH : TRIANGLES_LOW;
         if (triangles > budget) detail = Math.max(0.3, detail * 0.88);
         else if (triangles < budget * 0.8) detail = Math.min(1, detail * 1.04);
-        world.userData.cull?.(x, z, detail);
+        world.userData.cull?.(shown.map(([, r]) => [r.view.x, r.view.z]), detail);
       }
-      if (world.userData.pads) world.userData.pads.offset.y = (clock * 2.2) % 1;
-      glow.scale.value = smoke.scale.value = renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
 
-      const rush = Math.min(1, Math.max(0, (speed / T.topSpeed - 0.75) / 0.35)) * 0.6 + (info.boosting ? 0.5 : 0);
       renderer.info.reset();
-      if (post) post.render(dt, Math.min(1, rush));
-      else renderer.render(scene, camera);
+      renderer.setScissorTest(true);
+      shown.forEach(([f, r], i) => {
+        const s = screens[i];
+        if (!s) return;
+        aim(s, r, f, dt);
+        drawScreen(s, r, dt);
+      });
+      renderer.setScissorTest(false);
       triangles = renderer.info.render.triangles;
     },
   };

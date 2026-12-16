@@ -1,39 +1,42 @@
 // The game loop: read input, step the physics, draw, update the on-screen text.
 
 import { createTrack } from './track.js';
-import { createKart, stepKart, driftTier, LOOP_SAFE_SPEED } from './kart.js';
+import { stepKart, driftTier, LOOP_SAFE_SPEED } from './kart.js';
 import { readInput, keyPressed, getPad, rumble, learn, stopLearning, forgetPad } from './input.js';
 import { tuning, SLIDERS, saveTuning, resetTuning } from './tuning.js';
-import { createScene } from './scene.js';
+import { createScene, layout } from './scene.js';
 import { createMenu } from './menu.js';
 import { tuneFor } from './garage.js';
 import { lapsFor } from './maps.js';
-import { POWERS, createCubes, stepCubes, drawIcon } from './powers.js';
+import { POWERS, createCubes, stepCubes, pickUp, drawIcon } from './powers.js';
+import { createRacer, lineUp, IDLE } from './racers.js';
+import { createMinimap } from './minimap.js';
+import { createDummies } from './dummies.js';
+import { colorHex } from './character.js';
 
 const STEP = 1 / 120; // physics always runs at this rate, whatever the screen does
 const COUNTDOWN = 3;
 const SMOOTHED = ['x', 'y', 'z', 'heading', 'lean', 'pitch', 'steer', 'speed'];
-const IDLE = { steer: 0, go: 0, brake: 0, hop: false, drift: false, use: false };
 
 const $ = (id) => document.getElementById(id);
 const scene = createScene();
 await scene.ready; // the Blender props
 const menu = createMenu(startRace);
-const icons = Object.fromEntries(Object.keys(POWERS).map((id) => [id, drawIcon(id)]));
+const minimap = createMinimap($('minimap'));
+const dummies = createDummies();
+// A fresh picture each time, so every player's screen can show the same power-up at once.
+const icons = Object.fromEntries(Object.keys(POWERS).map((id) => [id, () => drawIcon(id)]));
 
 let track;
 let cubes;
 let laps;
 let bestKey; // each map keeps its own record
 let best;
-let kart;
-let before;
+let racers = []; // everyone in the race, in grid order
+let locals = []; // the players on this computer, one screen each, player 1 first
+let player; // player 1: their best laps are saved, and the menu and panels are theirs
+let huds = []; // each local player's on-screen numbers, by screen
 let clock; // below zero while counting down
-let lap;
-let lapTime; // real driving time, so Clock Nap cannot fake a best lap
-let finished;
-let snapCamera;
-let fx = {}; // what happened since the last frame, for effects
 
 function startRace(map) {
   track = createTrack(map);
@@ -44,7 +47,19 @@ function startRace(map) {
   const old = map.id === 'loop' ? localStorage.getItem('kart-best-1906') : 0;
   best = Number(localStorage.getItem(bestKey) || old) || 0;
   scene.load(track, cubes, map.biome);
-  scene.setRacer(menu.racer);
+  // Everyone on this computer, one screen each. Computer racers and players online join this
+  // list later, each with their own build and look.
+  locals = menu.players.list.map((p, seat) => {
+    const r = createRacer({ id: `p${seat + 1}`, name: p.look?.name || `Player ${seat + 1}`, control: 'local', build: p.build, look: p.look });
+    r.seat = seat; // which keys and controller drive them, see input.js
+    return r;
+  });
+  player = locals[0];
+  racers = [...locals];
+  scene.setRacers(racers);
+  scene.setScreens(locals.length);
+  makeHuds();
+  minimap.load(track);
   document.body.classList.add('racing');
   restart();
 }
@@ -55,25 +70,58 @@ function openMenu() {
 }
 
 function restart() {
-  kart = createKart(track);
-  before = { ...kart };
+  racers.forEach((r, slot) => {
+    lineUp(r, track, slot);
+    r.fx = {};
+    r.snapCamera = true;
+  });
   for (const c of cubes) c.wait = 0;
   clock = -COUNTDOWN;
-  lap = 1;
-  lapTime = 0;
-  finished = 0;
-  snapCamera = true;
+  dummies.reset();
 }
 
-function step(input, T) {
-  before = { ...kart };
+// One set of on-screen numbers per player, over their part of the window.
+function makeHuds() {
+  const rects = layout(locals.length);
+  huds = locals.map((r, i) => {
+    const el = $('screenHud').content.firstElementChild.cloneNode(true);
+    const [left, top, width, height] = rects[i];
+    Object.assign(el.style, { left: `${left * 100}%`, top: `${top * 100}%`, width: `${width * 100}%`, height: `${height * 100}%` });
+    el.classList.toggle('east', left >= 0.5); // the right-hand column: numbers on the right
+    const part = (name) => el.querySelector(`.${name}`);
+    return Object.fromEntries(['lap', 'time', 'best', 'place', 'speed', 'slot', 'itemName', 'itemDoes', 'active', 'big', 'small']
+      .map((name) => [name, part(name)]).concat([['el', el]]));
+  });
+  $('screens').replaceChildren(...huds.map((h) => h.el));
+  document.body.classList.toggle('split', locals.length > 1);
+  for (let n = 2; n <= 4; n++) document.body.classList.toggle(`players-${n}`, locals.length === n);
+}
+
+function step(inputs) {
+  for (const r of racers) r.before = { ...r.kart };
   const wasCounting = clock < 0;
-  if (clock < 0 || !kart.active.nap) clock += STEP; // Clock Nap stops the race clock
+  // Clock Nap stops the race clock. ASSUMPTION: a nap by any player on this computer stops it for
+  // everyone (one clock is shared), so no seat has a power the others lack.
+  if (clock < 0 || !locals.some((r) => r.kart.active.nap)) clock += STEP;
   if (clock < 0) return;
   if (wasCounting) clock = 0;
-  lapTime += STEP;
 
-  const events = stepKart(kart, finished ? IDLE : input, STEP, track, T);
+  dummies.step(STEP);
+  if (racers.some((r) => !r.finished)) stepCubes(cubes, STEP);
+  for (const r of racers) {
+    r.lapTime += STEP;
+    const controls = r.finished ? IDLE : r.control === 'local' ? inputs[r.seat] : r.input;
+    const events = stepKart(r.kart, controls, STEP, track, r.T);
+    const got = !r.finished && pickUp(cubes, r.kart);
+    if (events.respawned) r.before = { ...r.kart }; // jump there, do not slide there
+    feel(r, events, got);
+    countLap(r);
+  }
+}
+
+// What happened to a racer since the last frame, for effects; and rumble, for players here.
+function feel(r, events, got) {
+  const fx = r.fx;
   fx.landed ||= events.landed;
   fx.bump = Math.max(fx.bump || 0, events.bump > 3 ? events.bump : 0);
   fx.boosted = Math.max(fx.boosted || 0, events.boosted);
@@ -81,68 +129,92 @@ function step(input, T) {
   fx.wiped ||= events.wiped;
   fx.pad ||= events.pad;
   fx.airJump ||= events.airJump;
-  if (events.pad) rumble(0.5, 150);
-  if (!finished && stepCubes(cubes, kart, STEP)) rumble(0.3, 80);
-  if (events.wiped) rumble(1, 400);
-  if (events.respawned) {
-    before = { ...kart }; // jump there, do not slide there
-    snapCamera = true;
-  }
-  if (events.landed) rumble(0.5, 120);
-  if (events.airJump) rumble(0.35, 90);
-  if (events.used) rumble(0.6, 200);
-  if (events.bump) rumble(Math.min(1, events.bump / 20), 120);
-  if (events.boosted) rumble(0.4 + events.boosted * 0.2, 200);
+  if (events.respawned) r.snapCamera = true;
+  if (r.control !== 'local') return;
+  const buzz = (strength, ms) => rumble(strength, ms, r.seat);
+  if (events.pad) buzz(0.5, 150);
+  if (got) buzz(0.3, 80);
+  if (events.wiped) buzz(1, 400);
+  if (events.landed) buzz(0.5, 120);
+  if (events.airJump) buzz(0.35, 90);
+  if (events.used) buzz(0.6, 200);
+  if (events.bump) buzz(Math.min(1, events.bump / 20), 120);
+  if (events.boosted) buzz(0.4 + events.boosted * 0.2, 200);
+}
 
-  if (!finished && kart.travel >= lap * track.length) {
-    if (!best || lapTime < best) {
-      best = lapTime;
-      localStorage.setItem(bestKey, String(best));
-    }
-    lapTime = 0;
-    if (lap === laps) finished = clock;
-    else lap++;
+function countLap(r) {
+  if (r.finished || r.kart.travel < r.lap * track.length) return;
+  // The best lap on this computer: any player sitting at it can set it.
+  if (r.control === 'local' && (!best || r.lapTime < best)) {
+    best = r.lapTime;
+    localStorage.setItem(bestKey, String(best));
   }
+  r.lapTime = 0;
+  if (r.lap === laps) r.finished = clock;
+  else r.lap++;
 }
 
 const time = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, '0')}`;
 
-const loopAhead = (metres) => track.loops.some((l) => kart.trackAt > l - metres && kart.trackAt < l);
+const loopAhead = (metres, kart) => track.loops.some((l) => kart.trackAt > l - metres && kart.trackAt < l);
 // A canyon jump coming up (or being climbed) and not fast enough to clear it.
-const canyonAhead = () => track.ramps.some((r) => r.type === 'canyon'
+const canyonAhead = (kart) => track.ramps.some((r) => r.type === 'canyon'
   && kart.trackAt > r.at - 110 && kart.trackAt < r.at + r.launch) && kart.speed < 29 && kart.grounded;
 
-function drawHud() {
-  $('speed').textContent = Math.round(Math.abs(kart.speed) * 3);
-  $('lap').textContent = `Lap ${lap}/${laps}`;
-  $('time').textContent = time(finished || Math.max(0, clock));
-  $('best').textContent = best ? `Best lap ${time(best)}` : '';
-  $('time').classList.toggle('napping', kart.active.nap > 0);
+// Places in the race: furthest round first, and finishers in the order they finished.
+function places() {
+  const order = [...racers].sort((a, b) => (a.finished && b.finished ? a.finished - b.finished
+    : a.finished ? -1 : b.finished ? 1 : b.kart.travel - a.kart.travel));
+  return new Map(order.map((r, i) => [r, i + 1]));
+}
+const ordinal = (n) => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) || n % 10 > 3 ? 0 : n % 10]}`;
+const colorOf = (r) => `#${(colorHex(r.look?.skin) ?? 0xb79ced).toString(16).padStart(6, '0')}`;
 
-  if ($('slot').dataset.item !== (kart.item || '')) {
-    $('slot').dataset.item = kart.item || '';
-    $('slot').replaceChildren(...(kart.item ? [icons[kart.item]] : []));
-    $('itemName').textContent = kart.item ? POWERS[kart.item].name : '';
-    $('itemDoes').textContent = kart.item ? POWERS[kart.item].does : '';
-  }
-  $('active').textContent = Object.keys(POWERS).filter((id) => kart.active[id] > 0)
-    .map((id) => `${POWERS[id].name} ${Math.ceil(kart.active[id])}`).join('   ');
+function drawHud() {
+  const place = places();
+  const split = locals.length > 1;
+  const everyoneDone = locals.every((r) => r.finished);
+  // Every racer on the map. With split screen each player's arrow is in their driver's colour.
+  minimap.draw([...dummies.markers(track), ...racers.map((r) => ({
+    x: r.kart.x, z: r.kart.z, heading: r.kart.heading, you: r.control === 'local', color: split || r !== player ? colorOf(r) : undefined,
+  }))]);
+  locals.forEach((r, i) => drawScreenHud(huds[i], r, place.get(r), everyoneDone));
 
   const pad = getPad();
   $('pad').textContent = pad
     ? `Controller ready: ${pad.id.split('(')[0].trim()}`
     : 'Press any controller button to connect';
   $('pad').classList.toggle('on', !!pad);
+}
+
+function drawScreenHud(h, r, place, everyoneDone) {
+  const { kart, lap, finished } = r;
+  h.speed.textContent = Math.round(Math.abs(kart.speed) * 3);
+  h.lap.textContent = `Lap ${lap}/${laps}`;
+  h.time.textContent = time(finished || Math.max(0, clock));
+  h.best.textContent = best ? `Best lap ${time(best)}` : '';
+  h.time.classList.toggle('napping', kart.active.nap > 0);
+  h.place.textContent = racers.length > 1 ? ordinal(place) : '';
+
+  if (h.slot.dataset.item !== (kart.item || '')) {
+    h.slot.dataset.item = kart.item || '';
+    h.slot.replaceChildren(...(kart.item ? [icons[kart.item]()] : []));
+    h.itemName.textContent = kart.item ? POWERS[kart.item].name : '';
+    h.itemDoes.textContent = kart.item ? POWERS[kart.item].does : '';
+  }
+  h.active.textContent = Object.keys(POWERS).filter((id) => kart.active[id] > 0)
+    .map((id) => `${POWERS[id].name} ${Math.ceil(kart.active[id])}`).join('   ');
 
   let big = '';
   if (clock < 0) big = String(Math.ceil(-clock));
   else if (clock < 0.8) big = 'GO!';
-  else if (finished) big = 'Finished!';
+  else if (finished) big = racers.length > 1 ? `${ordinal(place)}!` : 'Finished!';
   else if (kart.crash) big = 'Wipeout!';
-  else if (!kart.loop && kart.speed < LOOP_SAFE_SPEED && loopAhead(35)) big = 'Faster!';
-  else if (canyonAhead()) big = 'Faster!';
-  $('big').textContent = big;
-  $('small').textContent = finished ? `${time(finished)}. Press Start or R to race again, or M for the garage and maps`
+  else if (!kart.loop && kart.speed < LOOP_SAFE_SPEED && loopAhead(35, kart)) big = 'Faster!';
+  else if (canyonAhead(kart)) big = 'Faster!';
+  h.big.textContent = big;
+  h.small.textContent = finished
+    ? (everyoneDone ? `${time(finished)}. Press Start or R to race again, or M for the garage and maps` : `${time(finished)}. Waiting for the others…`)
     : kart.crash ? (kart.crash.floor ? 'Into the canyon! Hit the ramp faster, or glide further.' : 'Too slow for the loop!') : '';
 }
 
@@ -205,7 +277,8 @@ function frame(now) {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
 
-  const input = readInput();
+  const inputs = locals.length ? locals.map((r) => readInput(r.seat)) : [readInput(0)];
+  const input = inputs[0]; // player 1 runs the menus
   if (keyPressed('KeyT')) toggle('tune');
   if (keyPressed('KeyC')) toggle('controller');
   if (keyPressed('KeyG')) toggleGraphics();
@@ -217,37 +290,62 @@ function frame(now) {
     return;
   }
   if (mapsPressed) { openMenu(); return; }
-  if (input.restart) restart();
+  if (inputs.some((i) => i.restart)) restart();
 
   owed += dt;
-  const T = tuneFor(tuning, menu.racer);
+  for (const r of racers) r.T = tuneFor(tuning, r.build);
   while (owed >= STEP) {
-    step(input, T);
+    step(inputs);
     owed -= STEP;
   }
 
-  // A full turn round a loop ends where it began, so do not draw the kart spinning back.
-  before.pitch += Math.round((kart.pitch - before.pitch) / (Math.PI * 2)) * Math.PI * 2;
-
   // Draw between the last two physics steps so motion stays smooth on any screen.
   const mix = owed / STEP;
-  const view = {};
-  for (const k of SMOOTHED) view[k] = before[k] + (kart[k] - before[k]) * mix;
-  scene.render(view, {
-    boosting: kart.boost > 0, drifting: kart.driftDir !== 0, tier: driftTier(kart), active: kart.active,
-    grounded: kart.grounded, gliding: kart.gliding, looping: !!kart.loop,
-    nearLoop: !!kart.loop || loopAhead(45),
-    crashing: !!kart.crash, wrecked: !!kart.crash?.landed, snapCamera,
-    onGrass: kart.onGrass || kart.onDirt, branch: kart.branch, finished: !!finished, fx,
-  }, T, dt);
-  snapCamera = false;
-  fx = {};
+  const shown = racers.map((r) => {
+    const { kart } = r;
+    return {
+      id: r.id, view: smooth(r, mix), T: r.T, fx: r.fx,
+      boosting: kart.boost > 0, drifting: kart.driftDir !== 0, tier: driftTier(kart), active: kart.active,
+      grounded: kart.grounded, gliding: kart.gliding, looping: !!kart.loop,
+      crashing: !!kart.crash, wrecked: !!kart.crash?.landed,
+      onGrass: kart.onGrass || kart.onDirt, branch: kart.branch, finished: !!r.finished,
+    };
+  });
+  const follow = locals.map((r) => ({ id: r.id, nearLoop: !!r.kart.loop || loopAhead(45, r.kart), snapCamera: r.snapCamera }));
+  scene.render(dt, shown, follow);
+  for (const r of racers) {
+    r.snapCamera = false;
+    r.fx = {};
+  }
 
   drawHud();
 }
 
-// For testing: open the game with #debug to reach the kart from the browser console.
-if (location.hash === '#debug') window.game = { get kart() { return kart; }, get track() { return track; }, restart, scene, snap() { before = { ...kart }; snapCamera = true; } };
+function smooth({ kart, before }, mix) {
+  // A full turn round a loop ends where it began, so do not draw the kart spinning back.
+  before.pitch += Math.round((kart.pitch - before.pitch) / (Math.PI * 2)) * Math.PI * 2;
+  const view = {};
+  for (const k of SMOOTHED) view[k] = before[k] + (kart[k] - before[k]) * mix;
+  return view;
+}
+
+// For testing: open the game with #debug to reach the karts from the browser console.
+// game.addRacer() puts a standing kart with your build on the grid, to see more than one racer.
+if (location.hash === '#debug') {
+  window.game = {
+    get kart() { return player.kart; }, get racers() { return racers; }, get player() { return player; },
+    get track() { return track; }, restart, scene,
+    snap() { for (const r of locals) { r.before = { ...r.kart }; r.snapCamera = true; } },
+    addRacer(o = {}) {
+      const r = createRacer({ id: `test-${racers.length}`, name: `Racer ${racers.length + 1}`, control: 'ai', build: menu.racer, look: menu.look, ...o });
+      racers.push(r);
+      lineUp(r, track, racers.length - 1);
+      r.fx = {};
+      scene.setRacers(racers);
+      return r;
+    },
+  };
+}
 
 openMenu();
 drawSliders();
