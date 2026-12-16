@@ -22,7 +22,8 @@ change (striped green for a gain, red for a loss). The same points decide how th
 ## Your driver
 
 The garage starts with your driver: a name, a body (Blob, Bean, Cube, Round), a skin colour, eyes
-(one, two, three or a visor) and a hat (antenna, cap, beanie, crown, horns or nothing) in any
+(one, two, three, a visor, sleepy, grumpy or specs) and a hat (antenna, cap, beanie, crown, horns,
+propeller, headphones, bow, sprout or nothing) in any
 colour. Under the vehicles you can repaint it: a main colour and a trim colour, or keep it as built.
 **Surprise me** picks everything at random and keeps your name. The look is only for show; it does
 not change the stats.
@@ -30,6 +31,30 @@ not change the stats.
 The look is a small set of ids (`src/character.js`), saved on this computer and ready to send to
 other players later: `toWire()` packs a racer (look and parts), and `fromWire()` checks one that
 came from someone else, so a strange or broken message still builds a normal racer.
+
+## Drivers
+
+Nine drivers of our own, each with a look, a short bio, a few traits, things they say, and their own
+moves: an idle, a move when you pick them, a victory dance, and how they sit and react in the kart
+(leaning into corners, a cheer on a boost, a dizzy shake when hit, a wave at the finish).
+
+| Driver | Who they are |
+| --- | --- |
+| Wobbles | The very first Wobble Racer. Cheerful, clumsy, lucky. |
+| Pip | Three eyes from worrying so much. Nervous, quick. Propeller hat. |
+| Brick | Square, red and grumpy. Knits tiny jumpers for snails in secret. |
+| Duchess Marmalade | Posh orange royalty who stops for tea on lap two. |
+| Noodle | The most relaxed bean alive. Sleepy, chill. |
+| Sprocket | A tidy robot who calculates every corner. |
+| Fizz | Hyper, headphones on, always dancing. Backflips when winning. |
+| Nana Nitro | Retired stunt driver in round specs. Fearless and cheeky. |
+| Momo | A gentle gardener with a sprout on top. |
+
+Who they are is data in `src/roster.js` (no graphics, server-safe): only the driver's id is saved
+or sent, and `readCharacter()` turns an unknown id into a real one. `custom` is the driver you make
+in the garage. The models and moves are in `src/driver.js`: `buildCharacter(look, id)` stands one
+on its own for the picker, `buildSeated` puts one in a kart. `src/face.js` draws any driver's face
+flat on a canvas, for the minimap and player tags.
 
 ## Split screen
 

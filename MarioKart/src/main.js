@@ -50,7 +50,7 @@ function startRace(map) {
   // Everyone on this computer, one screen each. Computer racers and players online join this
   // list later, each with their own build and look.
   locals = menu.players.list.map((p, seat) => {
-    const r = createRacer({ id: `p${seat + 1}`, name: p.look?.name || `Player ${seat + 1}`, control: 'local', build: p.build, look: p.look });
+    const r = createRacer({ id: `p${seat + 1}`, name: p.look?.name || `Player ${seat + 1}`, control: 'local', build: p.build, look: p.look, char: p.char });
     r.seat = seat; // which keys and controller drive them, see input.js
     return r;
   });

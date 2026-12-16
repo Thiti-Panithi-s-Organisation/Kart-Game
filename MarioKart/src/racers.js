@@ -11,9 +11,10 @@ const GRID_ROW = 7; // metres between rows
 // control: 'local' (this keyboard or controller), 'ai' or 'remote'. Only 'local' reads the controls;
 // the others drive with whatever is put in racer.input, until a driver for them is written.
 // build: the garage's { vehicle, engine, wheels, glider } parts. look: the driver's appearance.
-export function createRacer({ id, name, control = 'local', build, look }) {
+// char: which driver from roster.js ('custom' for one made in the garage).
+export function createRacer({ id, name, control = 'local', build, look, char = 'custom' }) {
   return {
-    id, name, control, build, look,
+    id, name, control, build, look, char,
     input: IDLE,
     kart: null,
     before: null, // the kart one physics step ago, to draw smoothly between steps
