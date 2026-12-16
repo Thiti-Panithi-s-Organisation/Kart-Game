@@ -19,7 +19,9 @@ const randomPower = () => {
   return ids[Math.floor(Math.random() * ids.length)];
 };
 
-export function createCubes(track) {
+// Where the rows of cubes go, as metres after the start line: the map's own, or spread out evenly.
+export function cubeRowsFor(track) {
+  if (track.cubeRows) return [...track.cubeRows];
   const count = Math.max(2, Math.round(track.length / ROW_GAP));
   // Not on a ramp, not where karts are flying over, and not around a loop.
   const busy = (at) => track.ramps.some((r) => at > r.at - 20 && at < r.at + r.length + r.clear)
@@ -30,7 +32,13 @@ export function createCubes(track) {
     while (busy(at)) at += 10;
     if (at < track.length - 10) rows.push(at);
   }
-  return rows.flatMap((at) => {
+  return rows;
+}
+
+export const CUBE_LANES = LANES;
+
+export function createCubes(track) {
+  return cubeRowsFor(track).flatMap((at) => {
     const p = track.pointAt(at);
     return LANES.map((lane) => ({
       id: randomPower(), // a secret until you pick it up
