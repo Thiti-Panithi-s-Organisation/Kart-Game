@@ -238,7 +238,9 @@ function bubbleMaterial() {
     fragmentShader: /* glsl */`
       varying vec3 vNormal, vView;
       void main() {
-        float rim = pow(1.0 - abs(dot(vNormal, vView)), 2.5);
+        // Interpolated normals are a little off unit length: without the clamp, pow() of a
+        // negative number gives NaN, which the glow pass spreads into black squares.
+        float rim = pow(clamp(1.0 - abs(dot(normalize(vNormal), normalize(vView))), 0.0, 1.0), 2.5);
         vec3 rainbow = 0.5 + 0.5 * cos(6.28 * (rim * 1.5 + vec3(0.0, 0.33, 0.67)));
         gl_FragColor = vec4(mix(vec3(0.6, 0.95, 1.0), rainbow, rim) * (0.4 + rim * 2.0), 0.08 + rim * 0.7);
       }`,
