@@ -15,6 +15,8 @@ export const RAMP_TYPES = {
   curve: { length: 18, height: 3.6, clear: 70 }, // a ramp built round a bend: jump while you turn
   whoops: { length: 75, height: 1.5, humps: 3, clear: 25 }, // rolling bumps
   cliff: { length: 330, height: 11, rise: 110, lip: 14, clear: 130 }, // climb, plateau, then a drop
+  // Climb into the clouds, then launch off the top and glide all the way down.
+  sky: { length: 340, height: 40, rise: 270, lip: 18, clear: 420 },
   // A huge ramp, a gap over a deep valley, and a ramp down on the far side. Fall short and you drop in.
   canyon: { launch: 42, height: 12, gap: 70, depth: 45, land: 70, landHeight: 7, clear: 40 },
 };
@@ -38,11 +40,12 @@ function spline(a, b, c, d, t) {
     + (3 * b - a - 3 * c + d) * t * t * t);
 }
 
-// Canyons: winding gorges a map can lay across the land, as { points: [[x, z, halfWidth], ...], depth }
+// Canyons: winding gorges a map can lay across the land, as { points: [[x, z, halfWidth], ...], depth, water }
+// (water: a river fills the floor)
 // along the middle. The road jumps one wherever it crosses. Used by the physics and the graphics.
 const CANYON_STEP = 6;
 const CELL = 60;
-export function makeCanyon({ points, depth = RAMP_TYPES.canyon.depth }) {
+export function makeCanyon({ points, depth = RAMP_TYPES.canyon.depth, water = false }) {
   const pts = points.map(([x, z, w = 40]) => [x, z, w]);
   const ext = [pts[0], ...pts, pts[pts.length - 1]];
   const raw = [];
@@ -86,10 +89,10 @@ export function makeCanyon({ points, depth = RAMP_TYPES.canyon.depth }) {
     const { d, hw } = dist(x, z);
     return d < hw + margin;
   };
-  return { samples, depth, length: s, dist, inside };
+  return { samples, depth, water, length: s, dist, inside };
 }
 
-export function createTrack({ points, ramps, loops, pads, canyons, bridges }) {
+export function createTrack({ points, ramps, loops, pads, canyons, bridges, arches }) {
   const n = points.length;
   const samples = [];
   for (let i = 0; i < n; i++) {
@@ -165,7 +168,7 @@ export function createTrack({ points, ramps, loops, pads, canyons, bridges }) {
       return r.landHeight * (1 - (d - r.launch - r.gap) / r.land) ** 1.6;
     }
     if (r.type === 'whoops') return r.height * Math.sin(Math.PI * r.humps * t) ** 2;
-    if (r.type === 'cliff') {
+    if (r.type === 'cliff' || r.type === 'sky') {
       if (d < r.rise) { const u = d / r.rise; return r.height * u * u * (3 - 2 * u); }
       const lip = d - (r.length - r.lip);
       return r.height + (lip > 0 ? 1.4 * (lip / r.lip) ** 1.5 : 0); // a little kick at the edge
@@ -262,17 +265,18 @@ export function createTrack({ points, ramps, loops, pads, canyons, bridges }) {
   const wrap = (at) => ((at % length) + length) % length;
   // The stretch of road inside a canyon nearest a spot, as metres before (start) and after (end) it.
   function crossing(at) {
-    let best = null;
+    const runs = [];
     let run = null;
     for (let d = -400; d <= 400; d += 1) {
       const p = pointAt(wrap(at + d));
       const c = canyons.findIndex((k) => k.inside(p.x, p.z));
       if (c >= 0 && run && run.c === c) run.end = d;
-      else if (c >= 0) run = { c, start: d, end: d };
+      else if (c >= 0) runs.push(run = { c, start: d, end: d });
       else run = null;
-      if (run && (!best || Math.abs((run.start + run.end) / 2) < Math.abs((best.start + best.end) / 2))) best = { ...run };
     }
-    return best;
+    // the run that comes closest to the spot asked for
+    const away = (r) => Math.max(0, r.start, -r.end);
+    return runs.sort((a, b) => away(a) - away(b))[0] || null;
   }
   function fitCanyon(r) {
     const best = crossing(r.at);
@@ -319,6 +323,7 @@ export function createTrack({ points, ramps, loops, pads, canyons, bridges }) {
       break;
     }
   }
+  arches = (arches || []).map(place); // rock arches over the road: scenery only
   loops = loops && loops.map((l) => (typeof l === 'number' ? l : place(l)));
   loops = loops || findLoops();
   ramps = ramps || findRamps();
@@ -342,6 +347,6 @@ export function createTrack({ points, ramps, loops, pads, canyons, bridges }) {
   pads = pads.filter((p) => p.at > 0).sort((a, b) => a.at - b.at);
 
   return {
-    samples, length, ramps, loops, pads, canyons, bridges, nearest, pointAt, groundAt, loopPoint, funnelAt,
+    samples, length, ramps, loops, pads, canyons, bridges, arches, nearest, pointAt, groundAt, loopPoint, funnelAt,
   };
 }

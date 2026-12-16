@@ -7,6 +7,21 @@ Our own kart racer. It runs in Chrome, with nothing to install.
 Double-click `start.command`, or run `python3 serve.py`. The game opens at http://localhost:8123.
 It needs the internet to start, because it loads the Three.js graphics library from the web.
 
+Press **G** (or the Graphics button) to switch between High and Low graphics. Low turns off the glow,
+motion blur and sharp shadows, for slower computers.
+
+## Maps
+
+- **Lollipop Loop** and **The Long Way Home**: shorter tracks with ramps, kickers and curved jumps.
+- **Sky Canyon Rally** (8.7 km, one lap): a winding canyon anchors the map. You jump it once
+  (88 m, glide or fall in) and cross back on an arch bridge. Then come the Sky Ramp, a 40 m climb into
+  the clouds with a launch through a rainbow, two rivers, rock arches, a dash to the canyon's lip with
+  a hairpin on the edge, and a wavy road home with curved jumps. Cyan arrow pads boost you.
+
+A map in `src/maps.js` can have `ramps` (kicker, ramp, mega, curve, whoops, cliff, sky, canyon),
+`loops`, `pads`, `canyons` (winding shapes; `water: true` makes a river), `bridges` and `arches`.
+A canyon jump sizes its gap to where the road crosses the canyon.
+
 ## Where things are
 
 | File | What it does |
@@ -20,8 +35,24 @@ It needs the internet to start, because it loads the Three.js graphics library f
 | `src/menu.js` | The draw and vote screens before a race |
 | `src/track.js` | Builds a smooth road from a map's points |
 | `src/input.js` | Controller and keyboard |
-| `src/scene.js` | Everything you see |
+| `src/scene.js` | Lights, camera, effects and drawing each frame |
+| `src/world.js` | The world: sky, ground, road, canyons, rivers, bridges, ramps, trees and props |
+| `src/effects.js` | Sparks, smoke, dust, skid marks, and the glow and motion blur |
+| `assets/` | 3D models made in Blender: 12 kinds of tree and prop (5 versions each) and the 5 carts |
+| `art/` | The Blender scripts that make `assets/`, and preview pictures |
 | `src/main.js` | Game loop, laps, on-screen text |
+
+## Remaking the 3D models
+
+The models in `assets/` are made by Python scripts that drive Blender. You only need this to change them.
+
+```
+python3 -m venv bvenv && bvenv/bin/pip install bpy
+bvenv/bin/python art/build_props.py          # trees and props -> assets/*.glb
+bvenv/bin/python art/build_karts.py          # the 5 carts -> assets/karts.glb
+```
+
+Add `--preview out.png` to either script to render a picture of what it made.
 
 ## Ideas for later
 
@@ -29,4 +60,4 @@ It needs the internet to start, because it loads the Three.js graphics library f
 - Power-ups that affect other racers
 - Computer racers, then split-screen multiplayer
 - More carts and wings
-- Better graphics, sound and music
+- Sound and music

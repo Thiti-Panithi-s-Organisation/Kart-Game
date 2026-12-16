@@ -276,7 +276,7 @@ function roadHeight(track) {
       if (d < r.launch + r.gap) return NaN;
       return track.groundAt(at);
     }
-    return r.type === 'whoops' || r.type === 'cliff' ? track.groundAt(at) : 0;
+    return ['whoops', 'cliff', 'sky'].includes(r.type) ? track.groundAt(at) : 0;
   };
 }
 
@@ -383,6 +383,7 @@ export function buildWorld(track, props, biomeName = 'meadow') {
   world.add(buildGround(box, biome, holes));
   for (const c of holes) world.add(buildCanyon(c));
   for (const b of track.bridges) world.add(buildBridge(track, b, holes[b.canyon]));
+  for (const at of track.arches) world.add(buildArch(track, at));
   buildRoad(world, track, biome, heightAt);
   buildBarriers(world, track, near, heightAt);
   for (const r of track.ramps) {
@@ -417,6 +418,23 @@ export function buildWorld(track, props, biomeName = 'meadow') {
   clouds.position.set(center[0], 0, center[1]);
   world.add(clouds);
   world.userData.clouds = clouds;
+
+  // The Sky Ramp: a bank of cloud round the top, and a rainbow to launch through.
+  const sky = [];
+  for (const r of track.ramps.filter((q) => q.type === 'sky')) {
+    for (let i = 0; i < 46; i++) {
+      const d = r.rise * 0.45 + rnd() * (r.length - r.rise * 0.45 + 140);
+      const p = track.pointAt((r.at + d) % track.length);
+      const side = (rnd() < 0.5 ? -1 : 1) * (WALL + 10 + rnd() * 70);
+      const top = track.groundAt(r.at + Math.min(d, r.length - 1));
+      sky.push({
+        name: 'cloud', variant: i % 5, x: p.x + p.rx * side, y: top - 14 + rnd() * 24, z: p.z + p.rz * side,
+        turn: rnd() * 6, scale: 1.6 + rnd() * 2.6, tint: 0,
+      });
+    }
+    world.add(buildRainbow(track, r.at + r.length - 2, r.height + 1.4));
+  }
+  if (sky.length) world.add(batchProps(props, sky, { shadows: false, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 0.35 }));
   return world;
 }
 
@@ -533,7 +551,7 @@ function buildRoad(world, track, biome, heightAt) {
       { heightAt, material: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }) }));
   }
   // The cliff face where a raised road ends.
-  for (const r of track.ramps.filter((q) => q.type === 'cliff')) {
+  for (const r of track.ramps.filter((q) => q.type === 'cliff' || q.type === 'sky')) {
     const h = track.groundAt(r.at + r.length - 0.01);
     world.add(endFace(track, r.at + r.length - 0.6, h, '#b85d40', 0));
     // Chevrons warning that the edge is coming
@@ -921,7 +939,8 @@ function scatter(track, near, box, biome, holes) {
 // A canyon: layered rock walls all the way round, a sunny floor and a winding river.
 function buildCanyon(c) {
   const group = new THREE.Group();
-  const layers = ['#e2573b', '#f0763f', '#ffb15a', '#c94a4a', '#ff8f4a', '#d9603f'].map((h) => new THREE.Color(h));
+  const layers = (c.water ? ['#7a5a3a', '#5e8a34', '#8d6b45', '#6f9a3c', '#6b4a2e', '#7fa344']
+    : ['#e2573b', '#f0763f', '#ffb15a', '#c94a4a', '#ff8f4a', '#d9603f']).map((h) => new THREE.Color(h));
   const S = c.samples;
   const DOWN = 12; // segments down each wall
   // The rim as one closed loop: down the left side, round the far end, back up the right, round the start.
@@ -1002,8 +1021,56 @@ function buildCanyon(c) {
     return m;
   };
   group.add(ribbon(200, -c.depth + 0.02, 40, new THREE.MeshStandardMaterial({ color: '#8a4a2a', roughness: 1 })));
-  group.add(ribbon(6, -c.depth + 0.3, -8, new THREE.MeshStandardMaterial({ color: '#00b4ff', roughness: 0.08, metalness: 0.1, emissive: '#0077ff', emissiveIntensity: 0.35 })));
+  const water = new THREE.MeshStandardMaterial({ color: '#00b4ff', roughness: 0.08, metalness: 0.1, emissive: '#0077ff', emissiveIntensity: 0.35 });
+  if (c.water) group.add(ribbon(200, -1.1, 20, water)); // a river fills the gully almost to the brim
+  else group.add(ribbon(6, -c.depth + 0.3, -8, water));
   return group;
+}
+
+// A rainbow arching over the road: the Sky Ramp's launch gate.
+function buildRainbow(track, at, y) {
+  const p = track.pointAt(at);
+  const group = new THREE.Group();
+  ['#ff2d55', '#ff8a00', '#ffe14d', '#3ddc55', '#22a7ff', '#8a5cff'].forEach((hex, i) => {
+    const band = new THREE.Mesh(new THREE.TorusGeometry(WALL + 9 - i * 1.15, 0.6, 8, 64, Math.PI),
+      new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 1.1, roughness: 0.4 }));
+    group.add(band);
+  });
+  group.position.set(p.x, y - 2, p.z);
+  group.rotation.y = Math.atan2(p.rx, p.rz) + Math.PI / 2; // the arch spans the road
+  return group;
+}
+
+// A natural rock arch spanning the road.
+function buildArch(track, at) {
+  const p = track.pointAt(at);
+  const span = WALL + 8;
+  const top = 21;
+  const pts = [];
+  for (let i = 0; i <= 10; i++) {
+    const a = Math.PI * (i / 10);
+    pts.push(new THREE.Vector3(-Math.cos(a) * span, Math.sin(a) ** 0.6 * (top + 3) - 3, 0));
+  }
+  const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 4.2, 9).toNonIndexed();
+  const pos = geo.attributes.position;
+  const col = [];
+  const layers = ['#e2573b', '#f0763f', '#ffb15a', '#c94a4a', '#ff8f4a'].map((h) => new THREE.Color(h));
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const bump = (valueNoise(x / 5 + 3, y / 5) - 0.5) * 3.2;
+    pos.setXYZ(i, x * (1 + bump * 0.03), y + bump * 0.5, z * (1.3 + bump * 0.12));
+    const lc = layers[Math.floor(Math.max(0, y) / 3.5) % layers.length];
+    col.push(lc.r, lc.g, lc.b);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  const arch = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 }));
+  arch.castShadow = arch.receiveShadow = true;
+  arch.position.set(p.x, 0, p.z);
+  arch.rotation.y = Math.atan2(p.rx, p.rz) + Math.PI / 2;
+  return arch;
 }
 
 // A steel arch bridge where the road crosses a canyon on the level.

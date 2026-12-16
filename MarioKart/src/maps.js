@@ -75,11 +75,16 @@ export const BUILT_IN = [
   {
     // One great winding canyon anchors the map. The road jumps it once, swings along its north side
     // to a teardrop hairpin, plunges back over it on a bridge, wraps round its east tip, and comes
-    // home past a cliff, a dash to the canyon's lip with a hairpin on the edge, and a wavy road with curving jumps.
+    // home off the Sky Ramp, a dash to the canyon's lip with a hairpin on the edge, and a wavy road with curving jumps.
     id: 'skyway',
     name: 'Sky Canyon Rally',
     biome: 'canyon',
-    canyons: [{ points: CANYON.map((x) => [x, canyonZ(x), canyonW(x)]) }],
+    canyons: [
+      { points: CANYON.map((x) => [x, canyonZ(x), canyonW(x)]) },
+      // Two rivers in shallow gullies, each crossed on a bridge
+      { water: true, depth: 6, points: [[120, -520, 8], [110, -450, 13], [60, -250, 14], [130, -60, 14], [60, 150, 13], [120, 330, 12], [75, 520, 10], [65, 590, 6]] },
+      { water: true, depth: 6, points: [[1140, 255, 6], [1180, 250, 12], [1350, 200, 14], [1550, 280, 14], [1750, 230, 13], [1950, 300, 12], [2010, 320, 6]] },
+    ],
     // Free-flowing points: the spline through them does the curving. The only straight runs are
     // the two crossings, which meet the canyon head on.
     points: [
@@ -91,24 +96,25 @@ export const BUILT_IN = [
       [712, 1060], [708, 960], [707, 820], [707, 700], [707, 600], [707, 500], [710, 400], // down, over the bridge
       [760, 310], [880, 280], [1040, 370], [1220, 480], [1390, 570],
       [1470, 690], [1430, 800], [1330, 860], // round the east tip
-      [1380, 960], [1520, 990], [1640, 900], [1690, 760], [1690, 600], [1690, 440], // the long run south
-      [1650, 280], [1540, 120], [1400, 30], [1250, -10], [1060, -50], [950, -78], // home: the cliff...
+      [1380, 960], [1520, 1000], [1630, 945], [1690, 840], // the Sky Ramp: up into the clouds...
+      [1704, 720], [1706, 600], [1706, 480], [1704, 360], [1700, 240], // ...and a long glide down, over a river
+      [1665, 110], [1560, 35], [1420, 5], [1250, -15], [1060, -50], [950, -78], // home...
       [880, -62], [835, -18], [775, 80], [690, 220], [605, 360], [545, 458], // ...flat out into the middle...
       [505, 525], [460, 572], [415, 568], [392, 520], // ...hairpin on the canyon's lip...
-      [375, 420], [335, 290], [295, 160], [250, 20], // ...and straight back out
+      [375, 430], [325, 345], [262, 268], [228, 170], [242, 65], [222, -35], // ...and a swerve back out
       [100, -140], [-40, -105], [-240, -165], // ...and the waves
       [-430, -110], [-600, -60], [-720, -40],
     ],
     loops: [{ near: [-680, 160] }, { near: [707, 1000] }],
-    bridges: [{ near: [707, 550] }],
-    // The canyon jump, a cliff, a mega ramp and jumps that curve with the road.
+    bridges: [{ near: [707, 550] }, { near: [95, -140] }, { near: [1700, 245] }],
+    arches: [{ near: [230, 905] }, { near: [690, 220] }, { near: [-420, 330] }],
+    // The canyon jump, the Sky Ramp, a mega ramp and jumps that curve with the road.
     ramps: [
       { near: [-236, 550], type: 'canyon', launch: 50, height: 15, landHeight: 6 },
-      { near: [1690, 720], type: 'mega' },
-      { near: [1460, 60], type: 'cliff', height: 16, length: 300 },
+      { near: [1700, 790], type: 'sky' },
       { near: [1470, 690], type: 'curve' },
       { near: [800, 40], type: 'mega' },
-      { near: [100, -140], type: 'curve' },
+      { near: [-40, -105], type: 'curve' },
       { near: [-240, -165], type: 'curve' },
     ],
   },
@@ -268,7 +274,7 @@ function toWorld(pts, scale) {
     .map(([x, y]) => [x - first[0], y - first[1]].map((v) => Math.round(-v * scale * 10) / 10));
 }
 
-const RAMP_DOTS = { kicker: '#ffe14d', ramp: '#22d3c5', mega: '#ff3d8b', whoops: '#ff9f1c', cliff: '#b16cff', curve: '#7cff4d', canyon: '#ff6a00' };
+const RAMP_DOTS = { kicker: '#ffe14d', ramp: '#22d3c5', mega: '#ff3d8b', whoops: '#ff9f1c', cliff: '#b16cff', curve: '#7cff4d', canyon: '#ff6a00', sky: '#ffffff' };
 
 // Draws a small picture of a map.
 export function drawPreview(canvas, map) {
@@ -300,7 +306,7 @@ export function drawPreview(canvas, map) {
     g.arc(...place(p), r, 0, Math.PI * 2);
     g.fill();
   };
-  for (const r of track.ramps) dot(track.pointAt(r.at), RAMP_DOTS[r.type], r.type === 'mega' || r.type === 'cliff' ? 7 : 5);
+  for (const r of track.ramps) dot(track.pointAt(r.at), RAMP_DOTS[r.type], ['mega', 'cliff', 'sky'].includes(r.type) ? 7 : 5);
   for (const at of track.loops) dot(track.pointAt(at), '#ff8fab', 6);
   dot(track.samples[0], '#ff8a5c', 7);
   return track;
