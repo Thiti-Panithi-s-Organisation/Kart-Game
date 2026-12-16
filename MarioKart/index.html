@@ -68,6 +68,21 @@
   .stat .delta.loss { background: repeating-linear-gradient(45deg, #e2384f 0 5px, #f17a8a 5px 10px); }
   .stat .track { flex: 0 0 74px; height: 9px; border-radius: 5px; background: #e6dccb; overflow: hidden; }
   .stat .fill { display: block; height: 100%; border-radius: 5px; transition: width .25s; }
+  .naming { margin-bottom: 10px; }
+  #driverName { font: inherit; padding: 10px 14px; border: 0; border-radius: 10px; width: 210px; }
+  .lookBox { display: flex; flex-direction: column; gap: 6px; margin: 0 auto 18px; max-width: 760px; }
+  .lookRow { display: flex; align-items: center; gap: 12px; }
+  .lookRow .label { flex: 0 0 90px; text-align: right; font-size: 15px; }
+  .looks { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; border: 3px solid transparent; border-radius: 14px; }
+  .looks.active { border-color: #d9531e55; }
+  .chip { background: #fff6e6; color: #2d2a3a; border: 3px solid transparent; padding: 6px 12px; }
+  .chip:hover { background: #fff; }
+  .swatch { width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 3px solid #fff6e6; }
+  .swatch.stock { background: conic-gradient(#ff3d4a 0 25%, #2f6bff 0 50%, #ffc21a 0 75%, #3ecf5a 0); }
+  .swatch:hover { transform: scale(1.1); }
+  .chip[aria-pressed=true], .swatch[aria-pressed=true] { border-color: #b98f7c; }
+  .looks.active .chip[aria-pressed=true], .looks.active .swatch[aria-pressed=true] { border-color: #d9531e; }
+  .swatch[aria-pressed=true] { box-shadow: 0 0 0 2px #2d2a3a; }
   #raceButton, #addMap, #garageDone { background: #b8400f; }
   button:disabled { opacity: .4; cursor: default; }
   #paper { display: block; margin: 0 auto 16px; width: min(800px, 96vh, 100%); border-radius: 18px; background: #7cc99a; cursor: crosshair; touch-action: none; }
@@ -105,8 +120,15 @@
       <canvas id="showroom" width="420" height="260"></canvas>
       <div id="racerStats"></div>
     </div>
+    <h2>Driver</h2>
+    <div class="row naming">
+      <input id="driverName" type="text" maxlength="64" placeholder="Your name" aria-label="Driver name" autocomplete="off" spellcheck="false">
+      <button id="lookDice">Surprise me</button>
+    </div>
+    <div class="lookBox" id="driverLooks"></div>
     <h2>Vehicle</h2>
     <div class="parts" id="parts-vehicle"></div>
+    <div class="lookBox" id="paintLooks"></div>
     <h2>Engine</h2>
     <div class="parts" id="parts-engine"></div>
     <h2>Wheels</h2>
