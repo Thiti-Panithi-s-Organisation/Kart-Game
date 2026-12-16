@@ -1,4 +1,4 @@
-// Your racer's look: the driver (name, body, skin, eyes, hat) and the kart's paint.
+// Your racer's look: the driver (name, body, skin, eyes, hat, mouth, outfit) and the kart's paint.
 //
 // This file is plain data with no graphics, so a game server can use it too. A racer's look is
 // stored and sent between players as a small JSON object of ids (never raw colours or models), and
@@ -61,6 +61,27 @@ export const LOOK_OPTIONS = {
     { id: 'none', name: 'Nothing' },
   ],
   hatColor: [COLORS[1], ...COLORS.filter((c) => c.id !== 'sun')],
+  mouth: [
+    { id: 'smile', name: 'Smile' },
+    { id: 'grin', name: 'Grin' },
+    { id: 'frown', name: 'Frown' },
+    { id: 'flat', name: 'Flat' },
+    { id: 'ooh', name: 'Ooh' },
+    { id: 'none', name: 'None' },
+  ],
+  outfit: [
+    { id: 'none', name: 'Nothing' },
+    { id: 'jersey', name: 'Jersey' },
+    { id: 'puffer', name: 'Puffer' },
+    { id: 'overalls', name: 'Overalls' },
+    { id: 'dress', name: 'Dress' },
+    { id: 'scarf', name: 'Scarf' },
+    { id: 'robot', name: 'Robot' },
+    { id: 'hoodie', name: 'Hoodie' },
+    { id: 'cardigan', name: 'Cardigan' },
+    { id: 'apron', name: 'Apron' },
+  ],
+  outfitColor: [COLORS[2], ...COLORS.filter((c) => c.id !== 'tomato')],
   paint: [STOCK, ...COLORS],
   trim: [STOCK, ...COLORS],
 };

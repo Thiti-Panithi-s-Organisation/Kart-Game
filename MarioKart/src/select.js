@@ -27,6 +27,9 @@ const DRIVER_ROWS = [
   { key: 'eyes', title: 'Eyes', custom: true },
   { key: 'hat', title: 'Hat', custom: true },
   { key: 'hatColor', title: 'Hat colour', custom: true },
+  { key: 'mouth', title: 'Mouth', custom: true },
+  { key: 'outfit', title: 'Outfit', custom: true },
+  { key: 'outfitColor', title: 'Outfit colour', custom: true },
 ];
 const VEHICLE_ROWS = [
   { kind: 'vehicle', title: 'Vehicle' },
