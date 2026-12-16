@@ -10,6 +10,8 @@ export const DEFAULTS = {
   driftSlide: 0.07, // how far the kart swings wide in a drift
   grip: 16, // how fast sideways sliding dies away: higher = tighter
   hop: 5,
+  airJumps: 3, // extra jumps you can do in the air
+  airJump: 9, // how strong each air jump is
   boostPower: 1.32, // top speed multiplier while boosting
   grassSpeed: 0.5, // top speed multiplier on grass
   camDistance: 7.5,
@@ -24,6 +26,8 @@ export const SLIDERS = {
   driftSlide: ['Drift slide', 0, 0.4, 0.01],
   grip: ['Grip', 4, 30, 1],
   hop: ['Hop height', 0, 12, 0.5],
+  airJumps: ['Air jumps', 0, 6, 1],
+  airJump: ['Air jump strength', 3, 20, 0.5],
   boostPower: ['Boost power', 1, 2, 0.02],
   grassSpeed: ['Speed on grass', 0.2, 1, 0.05],
   camDistance: ['Camera distance', 4, 16, 0.5],
