@@ -13,13 +13,14 @@ motion blur and sharp shadows, for slower computers.
 ## Maps
 
 - **Lollipop Loop** and **The Long Way Home**: shorter tracks with ramps, kickers and curved jumps.
-- **Sky Canyon Rally** (8.7 km, one lap): a winding canyon anchors the map. You jump it once
+- **Sky Canyon Rally** (9.9 km, one lap): a winding canyon anchors the map. You jump it once
   (88 m, glide or fall in) and cross back on an arch bridge. Then come the Sky Ramp, a 40 m climb into
-  the clouds with a launch through a rainbow, two rivers, rock arches, a dash to the canyon's lip with
-  a hairpin on the edge, and a wavy road home with curved jumps. Cyan arrow pads boost you.
+  the clouds with a launch through a rainbow, two rivers, rock arches, and the Boost Run: 1 km dead
+  straight, carpeted with boost pads, over a mega ramp and into a hairpin on the canyon's edge. Then a
+  wavy road home with curved jumps. Cyan arrow pads boost you.
 
 A map in `src/maps.js` can have `ramps` (kicker, ramp, mega, curve, whoops, cliff, sky, canyon),
-`loops`, `pads`, `canyons` (winding shapes; `water: true` makes a river), `bridges` and `arches`.
+`loops`, `pads`, `strips` (a carpet of pads from one spot to another), `canyons` (winding shapes; `water: true` makes a river), `bridges` and `arches`.
 A canyon jump sizes its gap to where the road crosses the canyon.
 
 ## Where things are

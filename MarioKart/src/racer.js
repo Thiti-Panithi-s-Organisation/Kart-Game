@@ -231,14 +231,20 @@ function bubbleMaterial() {
       varying vec3 vNormal, vView;
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vNormal = normalize(normalMatrix * normal);
-        vView = normalize(-mv.xyz);
+        vNormal = normalMatrix * normal;
+        vView = -mv.xyz; // normalised per pixel
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */`
       varying vec3 vNormal, vView;
       void main() {
-        float rim = pow(1.0 - abs(dot(vNormal, vView)), 2.5);
+        // No pow() and no normalize() of a vector that could be zero: on some GPUs either can
+        // give NaN, which the glow pass smears into black squares.
+        float ln = length(vNormal), lv = length(vView);
+        vec3 n = ln > 1e-4 ? vNormal / ln : vec3(0.0, 0.0, 1.0);
+        vec3 v = lv > 1e-4 ? vView / lv : vec3(0.0, 0.0, 1.0);
+        float edge = clamp(1.0 - abs(dot(n, v)), 0.0, 1.0);
+        float rim = edge * edge * sqrt(edge); // edge to the power 2.5
         vec3 rainbow = 0.5 + 0.5 * cos(6.28 * (rim * 1.5 + vec3(0.0, 0.33, 0.67)));
         gl_FragColor = vec4(mix(vec3(0.6, 0.95, 1.0), rainbow, rim) * (0.4 + rim * 2.0), 0.08 + rim * 0.7);
       }`,
@@ -251,8 +257,12 @@ export function throwAway(object) {
   object.traverse((o) => {
     if (o.userData.keep) return;
     o.geometry?.dispose();
-    o.material?.map?.dispose();
-    o.material?.dispose();
+    // A mesh can carry an array of materials: material.map would then be Array.prototype.map.
+    for (const m of [o.material].flat()) {
+      if (!m) continue;
+      m.map?.dispose?.();
+      m.dispose();
+    }
     if (o.isInstancedMesh) o.dispose();
   });
 }

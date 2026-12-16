@@ -92,7 +92,7 @@ export function makeCanyon({ points, depth = RAMP_TYPES.canyon.depth, water = fa
   return { samples, depth, water, length: s, dist, inside };
 }
 
-export function createTrack({ points, ramps, loops, pads, canyons, bridges, arches }) {
+export function createTrack({ points, ramps, loops, pads, strips, canyons, bridges, arches }) {
   const n = points.length;
   const samples = [];
   for (let i = 0; i < n; i++) {
@@ -344,9 +344,24 @@ export function createTrack({ points, ramps, loops, pads, canyons, bridges, arch
   for (const r of ramps.filter((q) => q.type === 'canyon')) {
     pads.push({ at: r.at - 70, side: 0 }, { at: r.at - 35, side: 0 });
   }
+  // Boost strips: a carpet of pads in two lanes from one spot to another, so you stay boosted.
+  for (const strip of strips || []) {
+    const from = place({ near: strip.from });
+    const span = wrap(place({ near: strip.to }) - from);
+    for (let d = 0; d + PAD.length <= span; d += PAD.length + 1) {
+      const at = wrap(from + d);
+      if (!padBusy(at)) pads.push({ at, side: -PAD.half, strip: true }, { at, side: PAD.half, strip: true });
+    }
+  }
   pads = pads.filter((p) => p.at > 0).sort((a, b) => a.at - b.at);
 
+  // The ground away from the road: flat, apart from canyons and river beds.
+  const terrainAt = (x, z) => {
+    const c = canyons.find((k) => k.inside(x, z));
+    return c ? -c.depth : 0;
+  };
+
   return {
-    samples, length, ramps, loops, pads, canyons, bridges, arches, nearest, pointAt, groundAt, loopPoint, funnelAt,
+    samples, length, ramps, loops, pads, canyons, bridges, arches, nearest, pointAt, groundAt, terrainAt, loopPoint, funnelAt,
   };
 }
