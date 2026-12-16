@@ -1,5 +1,5 @@
 // The maps you can vote for: two built in, plus the ones you draw.
-// A map is { id, name, points, ramps? }. Points are [x, z] in metres, in driving order.
+// A map is { id, name, points, ramps?, loops?, biome? }. Points are [x, z] in metres, in driving order.
 
 import { createTrack } from './track.js';
 
@@ -10,11 +10,26 @@ const METRES_PER_PIXEL = 1.7;
 const MIN_LENGTH = 700;
 const MAX_STRETCH = 3; // how much a cramped drawing may be enlarged
 
+// Helpers for drawing big maps in code.
+const line = (a, b, step = 20) => { // evenly spaced, so the smooth curve does not overshoot
+  const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
+  return Array.from({ length: n }, (_, i) => [a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n]);
+};
+// Part of a circle, from one angle to another in degrees (0 = +x, 90 = +z).
+const arc = (cx, cz, r, from, to, step = 18) => {
+  const n = Math.max(2, Math.round((Math.abs(to - from) * Math.PI * r) / 180 / step));
+  return Array.from({ length: n }, (_, i) => {
+    const a = ((from + ((to - from) * i) / n) * Math.PI) / 180;
+    return [cx + Math.cos(a) * r, cz + Math.sin(a) * r];
+  });
+};
+
 export const BUILT_IN = [
   {
     id: 'loop',
     name: 'Lollipop Loop',
-    ramps: [340, 825, 1145, 1760],
+    biome: 'meadow',
+    ramps: [{ at: 340, type: 'kicker' }, { at: 825, type: 'ramp' }, { at: 1145, type: 'curve' }, { at: 1760, type: 'ramp' }],
     points: [
       [0, 0], [0, 90], [10, 170], [50, 215], [105, 205], [130, 160], [125, 105],
       [150, 65], [200, 60], [235, 95], [235, 150], [265, 195], [320, 200],
@@ -27,6 +42,7 @@ export const BUILT_IN = [
   {
     id: 'tour',
     name: 'The Long Way Home',
+    biome: 'forest',
     points: [
       [0, 0], [0, 120], [0, 240], [30, 340], [120, 380], [210, 340], [240, 250],
       [240, 150], [290, 80], [380, 70], [450, 130], [460, 230], [440, 330],
@@ -36,6 +52,47 @@ export const BUILT_IN = [
       [350, -290], [420, -370], [530, -380], [640, -410], [670, -500],
       [600, -580], [490, -590], [380, -560], [280, -510], [230, -420],
       [220, -310], [180, -230], [100, -220], [30, -190], [0, -110],
+    ],
+  },
+  {
+    // Big and dramatic: long straights, switchback hairpins, mega jumps and two cliffs to glide off.
+    id: 'skyway',
+    name: 'Sky Canyon Rally',
+    biome: 'canyon',
+    points: [
+      ...line([0, -100], [0, 940]),
+      ...arc(40, 940, 40, 180, 0), // hairpin 1
+      ...line([80, 940], [160, 600]),
+      ...arc(260, 600, 100, 180, 270), // sweep onto the canyon straight
+      ...line([260, 500], [1100, 500]),
+      ...arc(1100, 620, 120, -90, 0), // turn north
+      ...line([1220, 620], [1220, 1100]),
+      ...arc(1190, 1100, 30, 0, 180), // switchback hairpins
+      ...line([1160, 1100], [1160, 900]),
+      ...arc(1130, 900, 30, 0, -180),
+      ...line([1100, 900], [1100, 1250]),
+      ...arc(1000, 1250, 100, 0, 90), // turn west
+      ...line([1000, 1350], [700, 1350]),
+      ...arc(700, 1280, 70, 90, 150, 20), // S-bends
+      ...arc(580, 1350, 70, -30, -150, 20),
+      ...arc(460, 1280, 70, 30, 90, 20),
+      ...line([460, 1350], [-160, 1350]),
+      ...arc(-160, 1250, 100, 90, 180), // turn south
+      ...line([-260, 1250], [-260, -100]),
+      ...arc(-130, -100, 130, 180, 360), // big U back to the start
+    ],
+    loops: [{ near: [0, 140] }, { near: [1010, 500] }],
+    // Five huge ones: four jumps over river canyons, each wider than the last, and a cliff to glide off.
+    ramps: [
+      { near: [0, 400], type: 'canyon', gap: 80 },
+      { near: [430, 500], type: 'cliff', height: 16, length: 300 },
+      { near: [1220, 660], type: 'canyon', gap: 95, height: 14, landHeight: 6 },
+      { near: [400, 1350], type: 'canyon', gap: 110, launch: 55, height: 18, landHeight: 6 },
+      { near: [-260, 1030], type: 'canyon', gap: 130, launch: 70, height: 22, landHeight: 6, depth: 60 },
+      // Curved jumps round the big sweeping corners
+      { near: [190, 530], type: 'curve' },
+      { near: [1180, 530], type: 'curve' },
+      { near: [-220, -190], type: 'curve' },
     ],
   },
 ];
@@ -194,6 +251,8 @@ function toWorld(pts, scale) {
     .map(([x, y]) => [x - first[0], y - first[1]].map((v) => Math.round(-v * scale * 10) / 10));
 }
 
+const RAMP_DOTS = { kicker: '#ffe14d', ramp: '#22d3c5', mega: '#ff3d8b', whoops: '#ff9f1c', cliff: '#b16cff', curve: '#7cff4d', canyon: '#ff6a00' };
+
 // Draws a small picture of a map.
 export function drawPreview(canvas, map) {
   const track = createTrack(map);
@@ -224,7 +283,7 @@ export function drawPreview(canvas, map) {
     g.arc(...place(p), r, 0, Math.PI * 2);
     g.fill();
   };
-  for (const at of track.ramps) dot(track.pointAt(at), '#6fd0c5', 5);
+  for (const r of track.ramps) dot(track.pointAt(r.at), RAMP_DOTS[r.type], r.type === 'mega' || r.type === 'cliff' ? 7 : 5);
   for (const at of track.loops) dot(track.pointAt(at), '#ff8fab', 6);
   dot(track.samples[0], '#ff8a5c', 7);
   return track;

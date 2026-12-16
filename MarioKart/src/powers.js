@@ -22,7 +22,7 @@ const randomPower = () => {
 export function createCubes(track) {
   const count = Math.max(2, Math.round(track.length / ROW_GAP));
   // Not on a ramp, not where karts are flying over, and not around a loop.
-  const busy = (at) => track.ramps.some((r) => at > r - 20 && at < r + 115)
+  const busy = (at) => track.ramps.some((r) => at > r.at - 20 && at < r.at + r.length + r.clear)
     || track.loops.some((l) => at > l - 70 && at < l + 30);
   const rows = [];
   for (let i = 0; i < count; i++) {
@@ -36,6 +36,7 @@ export function createCubes(track) {
       id: randomPower(), // a secret until you pick it up
       x: p.x + p.rx * lane,
       z: p.z + p.rz * lane,
+      y: track.groundAt(at), // the ground under the cube
       facing: Math.atan2(-p.tx, -p.tz), // towards the drivers
       wait: 0, // above zero while the cube is gone
     }));
@@ -48,7 +49,7 @@ export function stepCubes(cubes, kart, dt) {
   let got = null;
   for (const c of cubes) {
     c.wait = Math.max(0, c.wait - dt);
-    if (c.wait || got || kart.y > 2.4) continue;
+    if (c.wait || got || kart.y > c.y + 2.4) continue;
     if (Math.hypot(kart.x - c.x, kart.z - c.z) < 1.8) {
       c.wait = COMES_BACK;
       kart.item = c.id;

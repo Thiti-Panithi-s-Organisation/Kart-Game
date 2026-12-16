@@ -386,11 +386,28 @@ PROPS = {
 }
 
 
+# Most triangles one copy may have; the game draws thousands of some of these.
+BUDGET = {'flowers': 260, 'bush': 600, 'rock': 300, 'mushroom': 800, 'cloud': 1200, 'balloon': 500,
+          'tree_palm': 1100, 'tree_cypress': 400}
+
+
+def decimate(o, budget):
+    tris = sum(len(p.vertices) - 2 for p in o.data.polygons)
+    if tris <= budget:
+        return
+    m = o.modifiers.new('d', 'DECIMATE')
+    m.ratio = budget / tris
+    bpy.context.view_layer.objects.active = o
+    bpy.ops.object.modifier_apply(modifier='d')
+
+
 def export(name, fn):
     reset()
     objs = []
     for i in range(VARIANTS):
-        objs.append(join(fn(random.Random(name + str(i))), f'{name}_{i}'))
+        o = join(fn(random.Random(name + str(i))), f'{name}_{i}')
+        decimate(o, BUDGET.get(name, 900))
+        objs.append(o)
     bpy.ops.object.select_all(action='DESELECT')
     for o in objs:
         o.select_set(True)
@@ -444,6 +461,7 @@ def stage(path, rows, cam_loc, cam_rot, lens=30):
         for name in row:
             for i in range(VARIANTS):
                 o = join(PROPS[name](random.Random(name + str(i))), f'{name}_{i}')
+                decimate(o, BUDGET.get(name, 900))
                 o.location = (x, y + (gap * 0.3 if i % 2 else 0), 14 if name == 'cloud' else 0)
                 paint(o, i + len(name))
                 x += gap

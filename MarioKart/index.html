@@ -67,7 +67,12 @@
   #loading { position: fixed; inset: 0; display: grid; place-content: center; color: #2d2a3a; }
 </style>
 <script type="importmap">
-  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" } }
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
 </script>
 </head>
 <body>
@@ -80,7 +85,7 @@
 <div class="hud" id="help">
   <div id="pad"></div>
   <div>Controller: stick steers, bottom button or right trigger = go, right button = brake, shoulder button = hop and drift, left or top button = use power-up</div>
-  <div>Keyboard: arrows or WASD, Space = hop, Q = drift, E = use power-up, R = restart</div>
+  <div>Keyboard: arrows or WASD, Space = hop, Q = drift, E = use power-up, R = restart, G = graphics</div>
   <div>In the air: steer to glide, brake to dive</div>
 </div>
 
@@ -121,6 +126,7 @@
 <div id="buttons">
   <button id="mapsButton">Garage and maps (M)</button>
   <button id="padButton">Controller (C)</button>
+  <button id="gfxButton">Graphics: High (G)</button>
   <button id="tuneButton">Tune the kart (T)</button>
 </div>
 

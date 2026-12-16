@@ -17,6 +17,7 @@ const IDLE = { steer: 0, go: 0, brake: 0, hop: false, drift: false, use: false }
 
 const $ = (id) => document.getElementById(id);
 const scene = createScene();
+await scene.ready; // the Blender props
 const menu = createMenu(startRace);
 const icons = Object.fromEntries(Object.keys(POWERS).map((id) => [id, drawIcon(id)]));
 
@@ -32,6 +33,7 @@ let lap;
 let lapTime; // real driving time, so Clock Nap cannot fake a best lap
 let finished;
 let snapCamera;
+let fx = {}; // what happened since the last frame, for effects
 
 function startRace(map) {
   track = createTrack(map);
@@ -41,7 +43,7 @@ function startRace(map) {
   // The first map's record was saved under another name before there were more maps.
   const old = map.id === 'loop' ? localStorage.getItem('kart-best-1906') : 0;
   best = Number(localStorage.getItem(bestKey) || old) || 0;
-  scene.load(track, cubes);
+  scene.load(track, cubes, map.biome);
   scene.setRacer(menu.racer);
   document.body.classList.add('racing');
   restart();
@@ -72,6 +74,13 @@ function step(input, T) {
   lapTime += STEP;
 
   const events = stepKart(kart, finished ? IDLE : input, STEP, track, T);
+  fx.landed ||= events.landed;
+  fx.bump = Math.max(fx.bump || 0, events.bump > 3 ? events.bump : 0);
+  fx.boosted = Math.max(fx.boosted || 0, events.boosted);
+  fx.used ||= events.used;
+  fx.wiped ||= events.wiped;
+  fx.pad ||= events.pad;
+  if (events.pad) rumble(0.5, 150);
   if (!finished && stepCubes(cubes, kart, STEP)) rumble(0.3, 80);
   if (events.wiped) rumble(1, 400);
   if (events.respawned) {
@@ -97,6 +106,9 @@ function step(input, T) {
 const time = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, '0')}`;
 
 const loopAhead = (metres) => track.loops.some((l) => kart.trackAt > l - metres && kart.trackAt < l);
+// A canyon jump coming up (or being climbed) and not fast enough to clear it.
+const canyonAhead = () => track.ramps.some((r) => r.type === 'canyon'
+  && kart.trackAt > r.at - 110 && kart.trackAt < r.at + r.launch) && kart.speed < 29 && kart.grounded;
 
 function drawHud() {
   $('speed').textContent = Math.round(Math.abs(kart.speed) * 3);
@@ -126,9 +138,10 @@ function drawHud() {
   else if (finished) big = 'Finished!';
   else if (kart.crash) big = 'Wipeout!';
   else if (!kart.loop && kart.speed < LOOP_SAFE_SPEED && loopAhead(35)) big = 'Faster!';
+  else if (canyonAhead()) big = 'Faster!';
   $('big').textContent = big;
   $('small').textContent = finished ? `${time(finished)}. Press Start or R to race again, or M for the garage and maps`
-    : kart.crash ? 'Too slow for the loop!' : '';
+    : kart.crash ? (kart.crash.floor ? 'Into the canyon! Hit the ramp faster, or glide further.' : 'Too slow for the loop!') : '';
 }
 
 // --- Panels ---
@@ -162,6 +175,13 @@ function drawPadTest() {
   $('padtest').textContent = `${pad.id}\nSticks: ${pad.axes.map((a) => a.toFixed(2)).join('  ')}\nButtons held: ${held.join(', ') || 'none'}`;
 }
 
+function toggleGraphics() {
+  scene.toggleQuality();
+  showGraphics();
+}
+const showGraphics = () => { $('gfxButton').textContent = `Graphics: ${scene.high ? 'High' : 'Low'} (G)`; };
+showGraphics();
+$('gfxButton').onclick = toggleGraphics;
 $('tuneButton').onclick = () => toggle('tune');
 $('mapsButton').onclick = () => { if (!menu.isOpen()) openMenu(); };
 $('padButton').onclick = () => toggle('controller');
@@ -186,6 +206,7 @@ function frame(now) {
   const input = readInput();
   if (keyPressed('KeyT')) toggle('tune');
   if (keyPressed('KeyC')) toggle('controller');
+  if (keyPressed('KeyG')) toggleGraphics();
   drawPadTest();
   const mapsPressed = keyPressed('KeyM');
   if (menu.isOpen()) {
@@ -215,11 +236,16 @@ function frame(now) {
     grounded: kart.grounded, gliding: kart.gliding, looping: !!kart.loop,
     nearLoop: !!kart.loop || loopAhead(45),
     crashing: !!kart.crash, wrecked: !!kart.crash?.landed, snapCamera,
+    onGrass: kart.onGrass, finished: !!finished, fx,
   }, T, dt);
   snapCamera = false;
+  fx = {};
 
   drawHud();
 }
+
+// For testing: open the game with #debug to reach the kart from the browser console.
+if (location.hash === '#debug') window.game = { get kart() { return kart; }, get track() { return track; }, restart, snap() { before = { ...kart }; snapCamera = true; } };
 
 openMenu();
 drawSliders();
