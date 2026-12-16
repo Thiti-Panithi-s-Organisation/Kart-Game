@@ -57,16 +57,47 @@ function mapFor(pad) {
     || (pad.mapping === 'standard' ? STANDARD : saved.last || STANDARD);
 }
 
+// --- Who holds what ---
+// Every player on this computer has a seat: { keys, pad }.
+//   keys: 'all' (arrows and WASD), 'left' (WASD), 'right' (arrows) or null
+//   pad: a controller's index, or 'rest' for every controller nobody else has.
+// Player 1 always sits in seat 0 with pad 'rest', so on their own they drive with anything.
+
+const KEYS = {
+  all: { left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], go: ['ArrowUp', 'KeyW'], brake: ['ArrowDown', 'KeyS'], hop: ['Space'], drift: ['KeyQ'], use: ['KeyE'] },
+  left: { left: ['KeyA'], right: ['KeyD'], go: ['KeyW'], brake: ['KeyS'], hop: ['Space'], drift: ['KeyQ'], use: ['KeyE'] },
+  // The second player on one keyboard: Right Shift hops and drifts (like a controller's shoulder
+  // button), and the key under it, / (or - on some keyboards), uses a power-up.
+  right: { left: ['ArrowLeft'], right: ['ArrowRight'], go: ['ArrowUp'], brake: ['ArrowDown'], hop: ['ShiftRight'], drift: ['ShiftRight'], use: ['Slash', 'Minus'] },
+};
+export const JOIN_KEY = 'ShiftRight';
+export const JOIN_BUTTON = 8; // Select, Back, Share or − on a standard controller
+
+let seats = [{ keys: 'all', pad: 'rest' }];
 let activeIndex = -1;
 let learning = null;
-let startWasDown = false;
+const startWasDown = new Map(); // by controller index
 
-export function getPad() {
-  const pads = [...navigator.getGamepads()].filter((p) => p && p.connected);
-  // The last controller somebody pressed a button on is the one that drives.
-  const pressed = pads.find((p) => p.buttons.some((b) => b.pressed));
+export function setSeats(list) {
+  seats = list.map((s) => ({ ...s }));
+}
+
+const connected = () => [...navigator.getGamepads()].filter((p) => p && p.connected);
+const takenPads = () => new Set(seats.filter((s) => typeof s.pad === 'number').map((s) => s.pad));
+
+// The controller for a seat. For player 1 ('rest'): the last one somebody pressed a button on,
+// among those nobody else has.
+export function getPad(slot = 0) {
+  const seat = seats[slot];
+  if (!seat) return null;
+  const pads = connected();
+  if (typeof seat.pad === 'number') return pads.find((p) => p.index === seat.pad) || null;
+  if (seat.pad !== 'rest') return null;
+  const taken = takenPads();
+  const free = pads.filter((p) => !taken.has(p.index));
+  const pressed = free.find((p) => p.buttons.some((b) => b.pressed));
   if (pressed) activeIndex = pressed.index;
-  return pads.find((p) => p.index === activeIndex) || pads[0] || null;
+  return free.find((p) => p.index === activeIndex) || free[0] || null;
 }
 
 function read(pad, b) {
@@ -76,21 +107,25 @@ function read(pad, b) {
 
 const strongest = (pad, list) => Math.max(0, ...list.map((b) => read(pad, b)));
 
-export function readInput() {
-  const down = (...codes) => codes.some((c) => keys.has(c));
+// The controls of the player in seat `slot`: { steer, go, brake, hop, drift, use, restart }.
+// R and Enter restart for everybody, so they count for player 1 only.
+export function readInput(slot = 0) {
+  const seat = seats[slot] || {};
+  const k = KEYS[seat.keys];
+  const down = (name) => !!k && k[name].some((c) => keys.has(c));
   const out = {
-    steer: (down('ArrowRight', 'KeyD') ? 1 : 0) - (down('ArrowLeft', 'KeyA') ? 1 : 0),
-    go: down('ArrowUp', 'KeyW') ? 1 : 0,
-    brake: down('ArrowDown', 'KeyS') ? 1 : 0,
-    hop: down('Space'),
-    drift: down('KeyQ'),
-    use: down('KeyE'),
-    restart: keyPressed('KeyR') || keyPressed('Enter'),
+    steer: (down('right') ? 1 : 0) - (down('left') ? 1 : 0),
+    go: down('go') ? 1 : 0,
+    brake: down('brake') ? 1 : 0,
+    hop: down('hop'),
+    drift: down('drift'),
+    use: down('use'),
+    restart: slot === 0 && (keyPressed('KeyR') || keyPressed('Enter')),
   };
 
-  const pad = getPad();
+  const pad = getPad(slot);
   if (!pad) return out;
-  if (learning) { updateLearning(pad); return { ...out, steer: 0, go: 0, brake: 0, hop: false, drift: false, use: false }; }
+  if (learning && slot === 0) { updateLearning(pad); return { ...out, steer: 0, go: 0, brake: 0, hop: false, drift: false, use: false }; }
 
   const map = mapFor(pad);
   let stick = read(pad, map.steer[0]);
@@ -100,8 +135,8 @@ export function readInput() {
   if (pad.mapping === 'standard') {
     stick += (pad.buttons[15]?.value ?? 0) - (pad.buttons[14]?.value ?? 0);
     const start = !!pad.buttons[9]?.pressed;
-    if (start && !startWasDown) out.restart = true;
-    startWasDown = start;
+    if (start && !startWasDown.get(pad.index)) out.restart = true;
+    startWasDown.set(pad.index, start);
   }
   out.steer = Math.max(-1, Math.min(1, out.steer + stick));
   out.go = Math.max(out.go, Math.min(1, strongest(pad, map.go)));
@@ -114,11 +149,55 @@ export function readInput() {
   return out;
 }
 
-export function rumble(strength, ms) {
-  const motor = getPad()?.vibrationActuator;
+export function rumble(strength, ms, slot = 0) {
+  const motor = getPad(slot)?.vibrationActuator;
   motor?.playEffect?.('dual-rumble', {
     duration: ms, strongMagnitude: strength, weakMagnitude: strength,
   })?.catch?.(() => {});
+}
+
+// --- Joining and leaving ---
+// Somebody pressed Select on a controller, or Right Shift: { pad } or { keys: 'right' }, or null.
+// Call it every frame while players may join; it reports each press once.
+const selectWasDown = new Map();
+export function joinPressed() {
+  let found = null;
+  for (const pad of connected()) {
+    const down = !!pad.buttons[JOIN_BUTTON]?.pressed;
+    if (down && !selectWasDown.get(pad.index)) found ??= { pad: pad.index };
+    selectWasDown.set(pad.index, down);
+  }
+  if (keyPressed(JOIN_KEY)) found ??= { keys: 'right' };
+  return found;
+}
+
+// Waits for any button on a controller (other than ones already held when it started), or Right
+// Shift. For the "Add player" button. Returns a function to call every frame: the same answers as
+// joinPressed, or null while still waiting.
+export function listenForDevice() {
+  const held = new Map(connected().map((p) => [p.index, p.buttons.map((b) => b.pressed)]));
+  justPressed.delete(JOIN_KEY);
+  return () => {
+    for (const pad of connected()) {
+      const before = held.get(pad.index) || [];
+      const fresh = pad.buttons.findIndex((b, i) => b.pressed && !before[i]);
+      held.set(pad.index, pad.buttons.map((b) => b.pressed));
+      if (fresh >= 0) return { pad: pad.index };
+    }
+    return keyPressed(JOIN_KEY) ? { keys: 'right' } : null;
+  };
+}
+
+// A short name for a seat's controls, for the screen.
+export function describeSeat(seat) {
+  const pads = connected();
+  const named = (i) => {
+    const pad = pads.find((p) => p.index === i);
+    return pad ? `Controller ${i + 1}` : `Controller ${i + 1} (unplugged)`;
+  };
+  const keysName = { all: 'Keyboard', left: 'Keyboard WASD', right: 'Keyboard arrows' }[seat.keys];
+  const padName = typeof seat.pad === 'number' ? named(seat.pad) : seat.pad === 'rest' ? 'any free controller' : '';
+  return [keysName, padName].filter(Boolean).join(' + ');
 }
 
 // --- Teaching the game a new controller ---

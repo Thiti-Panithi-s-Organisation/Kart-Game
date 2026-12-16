@@ -201,9 +201,11 @@ function batchProps(props, items, { shadows = true, ...materialOptions } = {}) {
   const reach = items.map((it) => (SMALL.has(it.name) ? 200 : it.name === 'cloud' ? Infinity : 520) * (it.scale > 2 ? 1.6 : 1));
   const pair = items.map((it) => ids.get(`${it.name}/${it.variant}`));
   const state = items.map(() => 0); // 0 full, 1 simple, 2 hidden
-  mesh.userData.cull = (x, z, detail = 1, hidden = () => false) => {
+  // points: [[x, z], ...], every kart a screen follows. A prop is as near as the nearest of them.
+  mesh.userData.cull = (points, detail = 1, hidden = () => false) => {
     items.forEach((it, i) => {
-      const d2 = (it.x - x) ** 2 + (it.z - z) ** 2;
+      let d2 = Infinity;
+      for (const [x, z] of points) d2 = Math.min(d2, (it.x - x) ** 2 + (it.z - z) ** 2);
       const r = reach[i] * detail;
       const near = Math.min(r, 70 + 90 * detail) * (it.scale > 2 ? 1.6 : 1);
       const want = d2 > r * r || hidden(it) ? 2 : d2 > near * near ? 1 : 0;
@@ -469,17 +471,22 @@ export function buildWorld(track, props, biomeName = 'meadow') {
   world.add(buildFar(center, radius, biome));
   const scenery = batchProps(props, scatter(track, near, box, biome, holes, parts));
   if (scenery) world.add(scenery);
-  // Called every few frames with the kart's position. Canyon floors cannot be seen from away
-  // from the rim, so their props are hidden unless the kart is close to that canyon.
   const list = cullList;
-  world.userData.cull = (x, z, detail = 1) => {
+  // Road sections and their far versions: cheap to switch, so done for each screen as it is drawn
+  // (with split screen, a near and a far version of the same piece must never show together).
+  world.userData.bands = (x, z, detail = 1) => {
     for (const e of list) {
       const d = Math.max(0, Math.hypot(e.x - x, e.z - z) - e.r);
       const k = e.scaled ? detail : 1;
       e.obj.visible = d >= e.from * k && d < e.to * k;
     }
-    const nearRim = holes.map((c) => { const { d, hw } = c.dist(x, z); return d < hw + 90; });
-    scenery?.userData.cull(x, z, detail, (it) => it.floor !== undefined && !nearRim[it.floor]);
+  };
+  // The props, every few frames. points: one [x, z] for each screen's kart; anything any of them
+  // should see is kept. Canyon floors cannot be seen from away from the rim, so their props are
+  // hidden unless a kart is close to that canyon.
+  world.userData.cull = (points, detail = 1) => {
+    const nearRim = holes.map((c) => points.some(([x, z]) => { const { d, hw } = c.dist(x, z); return d < hw + 90; }));
+    scenery?.userData.cull(points, detail, (it) => it.floor !== undefined && !nearRim[it.floor]);
   };
 
   // Clouds drift slowly round the map.

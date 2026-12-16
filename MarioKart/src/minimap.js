@@ -1,7 +1,7 @@
 // The minimap: the whole track from above, with a marker for every racer.
 // It knows nothing about karts or the network: give draw() a plain list of markers,
 //   { x, z, heading, color, you, stale }
-// where you marks the player this screen follows (drawn as an arrow, on top), and stale marks
+// where you marks a player on this computer (drawn as an arrow, on top), and stale marks
 // a racer whose updates have stopped arriving (a laggy or dropped remote player: drawn faded).
 // The map is drawn once per track; each frame only the markers are drawn over it.
 // It is laid out like the map's picture on the vote screen (and the drawing it came from).
@@ -102,7 +102,7 @@ export function createMinimap(canvas) {
     for (const r of order) {
       const [x, y] = place(r.x, r.z);
       g.globalAlpha = r.stale ? 0.35 : 1;
-      g.fillStyle = r.you ? YOU : r.color || OTHER;
+      g.fillStyle = r.color || (r.you ? YOU : OTHER);
       g.strokeStyle = '#2d2a3a';
       g.lineWidth = 1.5 * ratio;
       g.beginPath();

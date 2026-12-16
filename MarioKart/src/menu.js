@@ -2,6 +2,9 @@
 
 import { createGarage } from './garage.js';
 import { BUILT_IN, loadDrawn, saveDrawn, fromDrawing, drawPreview, lapsFor } from './maps.js';
+import { createPlayers, MAX_PLAYERS } from './players.js';
+import { readInput, joinPressed, listenForDevice, describeSeat } from './input.js';
+import { colorHex } from './character.js';
 
 const MAX_DRAWN = 10;
 const $ = (id) => document.getElementById(id);
@@ -19,6 +22,9 @@ export function createMenu(onRace) {
   let was = { go: true, steer: true };
 
   const garage = createGarage(showVote);
+  const players = createPlayers({ build: garage.choice, look: garage.look });
+  let listening = null; // waiting for a new player's controller, after "Add player"
+  let guestWas = []; // each guest's power-up button last frame
   const maps = () => [...BUILT_IN, ...drawn];
   const canvas = $('paper');
   const g = canvas.getContext('2d');
@@ -30,11 +36,80 @@ export function createMenu(onRace) {
     garage.open();
   }
 
+  // --- Players (split screen) ---
+
+  function showPlayers() {
+    const full = players.count >= MAX_PLAYERS;
+    $('players').replaceChildren(...players.list.map((p, i) => {
+      const chip = document.createElement('div');
+      chip.className = 'player';
+      const dot = document.createElement('span');
+      dot.className = 'dot';
+      dot.style.background = `#${(colorHex(p.look.skin) ?? 0xb79ced).toString(16).padStart(6, '0')}`;
+      const name = document.createElement('span');
+      name.className = 'who';
+      name.textContent = `P${i + 1} ${p.look.name}`;
+      const how = document.createElement('span');
+      how.className = 'how';
+      how.textContent = `${describeSeat(p.seat)} · ${p.build.vehicle.name}`;
+      chip.append(dot, name, how);
+      if (i > 0) {
+        // Blurred after a click, so Space (player 1's hop) cannot press them again.
+        const shuffle = Object.assign(document.createElement('button'), { textContent: 'Shuffle' });
+        shuffle.onclick = () => { shuffle.blur(); players.shuffle(i); showPlayers(); };
+        const leave = Object.assign(document.createElement('button'), { textContent: 'Leave' });
+        leave.onclick = () => { leave.blur(); players.leave(i); showPlayers(); };
+        chip.append(shuffle, leave);
+      }
+      return chip;
+    }));
+    $('addPlayer').disabled = full;
+    $('addPlayer').textContent = listening ? 'Cancel' : 'Add player';
+    $('playersText').textContent = listening
+      ? 'New player: press any button on your controller, or Right Shift to use the arrow keys.'
+      : full ? 'Four players: the screen is split four ways.'
+        : 'Friends join with Select (Back, Share or −) on their controller, or Right Shift for the arrow keys.'
+          + (players.count > 1 ? ' Your power-up button shuffles your racer; Select again to leave.' : '');
+  }
+
+  function join(device) {
+    listening = null;
+    players.join(device);
+    showPlayers();
+  }
+
+  $('addPlayer').onclick = () => {
+    listening = listening ? null : listenForDevice();
+    showPlayers();
+  };
+
+  // Joining, leaving and shuffling from the guests' own controllers.
+  function updatePlayers() {
+    if (listening) {
+      const device = listening();
+      if (device) join(device);
+    }
+    const pressed = joinPressed();
+    if (pressed && !listening) {
+      const at = players.owner(pressed);
+      if (at > 0) players.leave(at);
+      else players.join(pressed);
+      showPlayers();
+    }
+    players.list.forEach((p, i) => {
+      if (i === 0) return;
+      const use = readInput(i).use;
+      if (use && !guestWas[i]) { players.shuffle(i); showPlayers(); }
+      guestWas[i] = use;
+    });
+  }
+
   // --- Voting ---
 
   function showVote() {
     $('drawView').hidden = $('garageView').hidden = true;
     $('voteView').hidden = false;
+    showPlayers();
     $('cards').replaceChildren(...maps().map((map, i) => {
       const card = document.createElement('div');
       card.className = 'card';
@@ -209,10 +284,13 @@ export function createMenu(onRace) {
   return {
     racer: garage.choice, // { vehicle, engine, wheels, glider }
     look: garage.look, // the driver and paint, see character.js
+    players, // everyone on this computer, player 1 first: see players.js
     isOpen: () => !$('menu').hidden,
     open() {
       votes = {};
       chosen = 0;
+      listening = null;
+      guestWas = players.list.map(() => true);
       was = { go: true, steer: true }; // buttons still held from the race do not count
       $('menu').hidden = false;
       showGarage();
@@ -226,6 +304,7 @@ export function createMenu(onRace) {
         if (input.restart) showVote();
         else if (now.go && !was.go) garage.next();
       } else if (!$('voteView').hidden && !revealing) {
+        updatePlayers();
         if (now.steer && !was.steer) {
           const n = maps().length;
           chosen = (chosen + Math.sign(input.steer) + n) % n;

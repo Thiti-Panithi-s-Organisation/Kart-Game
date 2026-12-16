@@ -31,6 +31,23 @@ The look is a small set of ids (`src/character.js`), saved on this computer and 
 other players later: `toWire()` packs a racer (look and parts), and `fromWire()` checks one that
 came from someone else, so a strange or broken message still builds a normal racer.
 
+## Split screen
+
+Up to four players on one computer, each with their own part of the screen, camera and numbers
+(lap, time, place, speed, power-up). Two players share it top and bottom; three or four get a
+quarter each. Player 1 builds their racer in the garage and drives with the keyboard and any
+controller nobody else has.
+
+Friends join on the map screen: press **Select** (Back, Share or −) on a controller, or
+**Right Shift** to drive with the arrow keys (Right Shift = hop and drift, / = power-up; player 1
+then keeps WASD, Space, Q and E). **Add player** does the same with the mouse. Each friend gets a
+random driver and parts: their power-up button (or **Shuffle**) picks new ones, and Select again
+(or **Leave**) leaves. Their racers are kept on this computer for next time. The race ends when
+everyone here has finished; Start or R races again.
+
+Every kart throws its own sparks, dust and skid marks. More screens mean more to draw, so far
+scenery thins out sooner; press G for Low graphics on a slower computer.
+
 ## Maps
 
 - **Lollipop Loop** and **The Long Way Home**: shorter tracks with ramps, kickers and curved jumps.
@@ -66,8 +83,9 @@ A canyon jump sizes its gap to where the road crosses the canyon.
 | `src/maps.js` | The built-in maps, and turning drawings into tracks |
 | `src/menu.js` | The draw and vote screens before a race |
 | `src/track.js` | Builds a smooth road from a map's points |
-| `src/input.js` | Controller and keyboard |
-| `src/scene.js` | Lights, camera, effects and drawing each frame |
+| `src/input.js` | Controller and keyboard, and which player each one belongs to |
+| `src/players.js` | The players on this computer (split screen): joining, leaving, guests' racers |
+| `src/scene.js` | Lights, a chase camera per player, effects and drawing each frame |
 | `src/world.js` | The world: sky, ground, road, canyons, rivers, bridges, ramps, trees and props |
 | `src/effects.js` | Sparks, smoke, dust, skid marks, and the glow and motion blur |
 | `assets/` | 3D models made in Blender: 12 kinds of tree and prop (5 versions each) and the 6 vehicles |
@@ -92,5 +110,6 @@ Add `--preview out.png` to either script to render a picture of what it made.
 
 - Coins
 - Power-ups that affect other racers
-- Computer racers, then split-screen multiplayer
+- Computer racers
+- Guests picking their own parts and driver in the garage (they get random ones now)
 - Sound and music

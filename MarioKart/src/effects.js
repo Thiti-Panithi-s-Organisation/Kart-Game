@@ -113,11 +113,14 @@ export function createSkids(scene, max = 900) {
   for (let i = 0; i < max; i++) mesh.setMatrixAt(i, hidden);
   scene.add(mesh);
   let next = 0;
-  const last = [null, null];
+  const lasts = new Map(); // each kart's two back wheels, where they last left a mark
   const dummy = new THREE.Object3D();
   return {
     // wheels: [[x, z], [x, z]] for the left and right back wheels, or null to lift them
-    mark(wheels, y) {
+    // who: which kart, so two karts drifting side by side each leave their own marks
+    mark(wheels, y, who = '') {
+      if (!lasts.has(who)) lasts.set(who, [null, null]);
+      const last = lasts.get(who);
       wheels.forEach((w, k) => {
         if (!w) { last[k] = null; return; }
         const prev = last[k];
@@ -138,7 +141,7 @@ export function createSkids(scene, max = 900) {
     clear() {
       for (let i = 0; i < max; i++) mesh.setMatrixAt(i, hidden);
       mesh.instanceMatrix.needsUpdate = true;
-      last[0] = last[1] = null;
+      lasts.clear();
     },
   };
 }
