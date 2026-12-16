@@ -1,0 +1,158 @@
+// Turns a controller or the keyboard into { steer, go, brake, hop, drift, use }.
+// On the keyboard hop and drift are separate keys; on a controller one button does both.
+// Controllers the browser does not recognise can be taught with learn().
+
+const KEY = 'kart-pads';
+const DEAD_ZONE = 0.12;
+
+const STANDARD = {
+  steer: [{ axis: 0, rest: 0, sign: 1 }],
+  go: [{ button: 0 }, { button: 7 }],
+  brake: [{ button: 1 }, { button: 6 }],
+  drift: [{ button: 5 }, { button: 4 }],
+  use: [{ button: 2 }, { button: 3 }],
+};
+
+export const LEARN_STEPS = [
+  ['steer', 'Push the stick all the way RIGHT'],
+  ['go', 'Press the button for GO'],
+  ['brake', 'Press the button for BRAKE'],
+  ['drift', 'Press the button for HOP / DRIFT'],
+  ['use', 'Press the button for POWER-UP'],
+];
+
+const keys = new Set();
+const justPressed = new Set();
+addEventListener('keydown', (e) => {
+  if (e.target.matches?.('input[type=text]')) return; // typing a map name
+  if (e.target.matches?.('input')) e.target.blur();
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  if (!e.repeat) justPressed.add(e.code);
+  keys.add(e.code);
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+
+export function keyPressed(code) {
+  return justPressed.delete(code);
+}
+
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* start fresh */ }
+
+let activeIndex = -1;
+let learning = null;
+let startWasDown = false;
+
+export function getPad() {
+  const pads = [...navigator.getGamepads()].filter((p) => p && p.connected);
+  // The last controller somebody pressed a button on is the one that drives.
+  const pressed = pads.find((p) => p.buttons.some((b) => b.pressed));
+  if (pressed) activeIndex = pressed.index;
+  return pads.find((p) => p.index === activeIndex) || pads[0] || null;
+}
+
+function read(pad, b) {
+  if (b.button !== undefined) return pad.buttons[b.button]?.value ?? 0;
+  return ((pad.axes[b.axis] ?? b.rest) - b.rest) * b.sign;
+}
+
+const strongest = (pad, list) => Math.max(0, ...list.map((b) => read(pad, b)));
+
+export function readInput() {
+  const down = (...codes) => codes.some((c) => keys.has(c));
+  const out = {
+    steer: (down('ArrowRight', 'KeyD') ? 1 : 0) - (down('ArrowLeft', 'KeyA') ? 1 : 0),
+    go: down('ArrowUp', 'KeyW') ? 1 : 0,
+    brake: down('ArrowDown', 'KeyS') ? 1 : 0,
+    hop: down('Space'),
+    drift: down('KeyQ'),
+    use: down('KeyE'),
+    restart: keyPressed('KeyR') || keyPressed('Enter'),
+  };
+
+  const pad = getPad();
+  if (!pad) return out;
+  if (learning) { updateLearning(pad); return { ...out, steer: 0, go: 0, brake: 0, hop: false, drift: false, use: false }; }
+
+  const map = saved[pad.id] || STANDARD;
+  let stick = read(pad, map.steer[0]);
+  const size = Math.abs(stick);
+  // Ignore tiny stick wobble, and be gentle near the middle for small corrections.
+  stick = size < DEAD_ZONE ? 0 : Math.sign(stick) * Math.min(1, (size - DEAD_ZONE) / (0.95 - DEAD_ZONE)) ** 1.3;
+  if (pad.mapping === 'standard') {
+    stick += (pad.buttons[15]?.value ?? 0) - (pad.buttons[14]?.value ?? 0);
+    const start = !!pad.buttons[9]?.pressed;
+    if (start && !startWasDown) out.restart = true;
+    startWasDown = start;
+  }
+  out.steer = Math.max(-1, Math.min(1, out.steer + stick));
+  out.go = Math.max(out.go, Math.min(1, strongest(pad, map.go)));
+  out.brake = Math.max(out.brake, Math.min(1, strongest(pad, map.brake)));
+  const shoulder = strongest(pad, map.drift) > 0.4;
+  out.hop = out.hop || shoulder;
+  out.drift = out.drift || shoulder;
+  // Controllers taught before power-ups existed have no button for this yet.
+  out.use = out.use || strongest(pad, map.use || []) > 0.4;
+  return out;
+}
+
+export function rumble(strength, ms) {
+  const motor = getPad()?.vibrationActuator;
+  motor?.playEffect?.('dual-rumble', {
+    duration: ms, strongMagnitude: strength, weakMagnitude: strength,
+  })?.catch?.(() => {});
+}
+
+// --- Teaching the game a new controller ---
+
+export function learn(onPrompt) {
+  learning = { step: 0, rest: null, waiting: true, map: {}, onPrompt };
+  onPrompt('Let go of everything…');
+}
+
+export function stopLearning() {
+  learning = null;
+}
+
+export function forgetPad() {
+  const pad = getPad();
+  if (pad) delete saved[pad.id];
+  localStorage.setItem(KEY, JSON.stringify(saved));
+}
+
+function updateLearning(pad) {
+  const L = learning;
+  if (L.waiting) {
+    // Wait until nothing is held and the sticks have stopped moving.
+    const still = L.last && pad.axes.every((a, i) => Math.abs(a - L.last[i]) < 0.02);
+    L.last = [...pad.axes];
+    L.stillFrames = still && !pad.buttons.some((b) => b.pressed) ? (L.stillFrames || 0) + 1 : 0;
+    if (L.stillFrames < 25) return;
+    L.rest = [...pad.axes];
+    L.waiting = false;
+    L.onPrompt(LEARN_STEPS[L.step][1]);
+    return;
+  }
+
+  const [action] = LEARN_STEPS[L.step];
+  const axis = pad.axes.findIndex((a, i) => Math.abs(a - L.rest[i]) > 0.6);
+  const button = pad.buttons.findIndex((b) => b.pressed);
+  let found = null;
+  if (action !== 'steer' && button >= 0) found = { button };
+  else if (axis >= 0) found = { axis, rest: L.rest[axis], sign: Math.sign(pad.axes[axis] - L.rest[axis]) };
+  if (!found) return;
+
+  L.map[action] = [found];
+  L.step++;
+  L.stillFrames = 0;
+  if (L.step < LEARN_STEPS.length) {
+    L.waiting = true;
+    L.onPrompt('Got it! Let go…');
+    return;
+  }
+  saved[pad.id] = L.map;
+  localStorage.setItem(KEY, JSON.stringify(saved));
+  learning = null;
+  L.onPrompt('All set. Go drive!');
+}

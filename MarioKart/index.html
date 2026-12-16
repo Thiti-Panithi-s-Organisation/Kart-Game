@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wobble Racers (working title)</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; overflow: hidden; background: #ffd9c2; color: #fff; font: 700 18px ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif; }
+  canvas { display: block; }
+  [hidden] { display: none !important; }
+  .hud { position: fixed; pointer-events: none; text-shadow: 0 2px 0 #2d2a3a, 0 0 6px #2d2a3a99; }
+  #race { top: 20px; left: 24px; }
+  #lap { font-size: 32px; }
+  #time { font-size: 24px; font-variant-numeric: tabular-nums; }
+  #gauge { bottom: 18px; right: 28px; }
+  #speed { font-size: 64px; font-variant-numeric: tabular-nums; }
+  #center { inset: 22% 0 auto; text-align: center; }
+  #big { font-size: 110px; line-height: 1.1; }
+  #small { font-size: 24px; }
+  #item { top: 66px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; }
+  #slot { width: 76px; height: 76px; border: 4px solid #fff6e6; border-radius: 16px; background: #2d2a3a80; overflow: hidden; }
+  #slot canvas { width: 100%; height: 100%; }
+  #itemName { font-size: 20px; }
+  #itemDoes { font-size: 14px; }
+  #active { position: absolute; top: 84px; left: 0; white-space: pre; color: #ffe08a; }
+  #time.napping { color: #a6f0c6; }
+  #help { bottom: 20px; left: 24px; font-size: 14px; line-height: 1.6; max-width: calc(100% - 240px); }
+  #pad.on { color: #c8f7a6; }
+  #buttons { position: fixed; top: 20px; right: 24px; display: flex; gap: 8px; }
+  button { font: inherit; font-size: 14px; color: #fff; background: #2d2a3acc; border: 0; border-radius: 10px; padding: 9px 13px; cursor: pointer; }
+  button:hover { background: #2d2a3a; }
+  .panel { position: fixed; top: 70px; right: 24px; width: 290px; padding: 16px; border-radius: 14px; background: #2d2a3ae6; font-size: 14px; }
+  .panel label { display: block; margin-bottom: 8px; }
+  .panel input { width: 100%; accent-color: #ff8a5c; }
+  #padtest { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px ui-monospace, monospace; }
+  #prompt { font-size: 20px; min-height: 52px; color: #ffc93c; }
+  body:not(.racing) .hud, body:not(.racing) #mapsButton { display: none !important; }
+  #menu { position: fixed; inset: 0; overflow: auto; padding: 70px 24px 24px; background: #ffd9c2; color: #2d2a3a; text-align: center; }
+  #menu h1 { margin: 0 0 4px; font-size: 40px; }
+  #menu p { margin: 0 0 16px; min-height: 26px; }
+  #cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; margin-bottom: 20px; }
+  .card { width: 254px; padding: 12px; border-radius: 18px; background: #7cc99a; border: 5px solid transparent; cursor: pointer; font-size: 15px; transition: opacity .3s, transform .3s; }
+  .card.chosen { border-color: #d9531e; }
+  .card.lost { opacity: .3; transform: scale(.92); }
+  .card .name { font-size: 20px; overflow-wrap: anywhere; }
+  .card .votes { margin: 6px 0; font-size: 18px; }
+  .row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; }
+  .row button { font-size: 17px; padding: 12px 18px; }
+  #menu h2 { margin: 0 0 8px; font-size: 20px; }
+  #showroom { display: block; margin: 0 auto; width: 420px; max-width: 100%; height: auto; }
+  .parts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 0 auto 16px; max-width: 1100px; }
+  .part { width: 176px; padding: 10px; background: #fff6e6; color: #2d2a3a; border: 4px solid transparent; border-radius: 14px; text-align: left; display: flex; flex-direction: column; gap: 4px; }
+  .part:hover { background: #fff; }
+  .part[aria-pressed=true] { border-color: #b98f7c; }
+  .parts.active .part[aria-pressed=true] { border-color: #d9531e; }
+  .part .name { font-size: 16px; }
+  .part .pro, .part .con { font-size: 13px; }
+  .part .pro { color: #1f6b3f; }
+  .part .con { color: #a3293f; }
+  #raceButton, #addMap, #garageDone { background: #b8400f; }
+  button:disabled { opacity: .4; cursor: default; }
+  #paper { display: block; margin: 0 auto 16px; width: min(800px, 96vh, 100%); border-radius: 18px; background: #7cc99a; cursor: crosshair; touch-action: none; }
+  #mapName { font: inherit; padding: 10px 14px; border: 0; border-radius: 10px; width: 210px; }
+  #buttons, .panel { z-index: 2; }
+  #loading { position: fixed; inset: 0; display: grid; place-content: center; color: #2d2a3a; }
+</style>
+<script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" } }
+</script>
+</head>
+<body>
+<div id="loading">Loading… (the game needs the internet to start)</div>
+
+<div class="hud" id="race"><div id="lap"></div><div id="time"></div><div id="best"></div></div>
+<div class="hud" id="gauge"><span id="speed">0</span> km/h</div>
+<div class="hud" id="item"><div id="slot"></div><div><div id="itemName"></div><div id="itemDoes"></div></div><div id="active"></div></div>
+<div class="hud" id="center"><div id="big"></div><div id="small"></div></div>
+<div class="hud" id="help">
+  <div id="pad"></div>
+  <div>Controller: stick steers, bottom button or right trigger = go, right button = brake, shoulder button = hop and drift, left or top button = use power-up</div>
+  <div>Keyboard: arrows or WASD, Space = hop, Q = drift, E = use power-up, R = restart</div>
+  <div>In the air: steer to glide, brake to dive</div>
+</div>
+
+<div id="menu" hidden>
+  <div id="garageView" hidden>
+    <h1>Build your racer</h1>
+    <canvas id="showroom" width="420" height="260"></canvas>
+    <h2>Cart</h2>
+    <div class="parts" id="carts"></div>
+    <h2>Wings</h2>
+    <div class="parts" id="wings"></div>
+    <div class="row"><button id="garageDone">Next: pick a map</button></div>
+  </div>
+  <div id="voteView" hidden>
+    <h1>Vote for a map</h1>
+    <p id="voteText"></p>
+    <div id="cards"></div>
+    <div class="row">
+      <button id="toGarage">Back to the garage</button>
+      <button id="toDraw">Draw a map</button>
+      <button id="clearVotes">Clear votes</button>
+      <button id="raceButton">Race!</button>
+    </div>
+  </div>
+  <div id="drawView" hidden>
+    <h1>Draw a map</h1>
+    <p id="drawText"></p>
+    <canvas id="paper" width="800" height="500"></canvas>
+    <div class="row">
+      <input id="mapName" type="text" maxlength="24" placeholder="Name your map" aria-label="Map name">
+      <button id="addMap">Add to the vote</button>
+      <button id="clearPaper">Start over</button>
+      <button id="toVote">Back to voting</button>
+    </div>
+  </div>
+</div>
+
+<div id="buttons">
+  <button id="mapsButton">Garage and maps (M)</button>
+  <button id="padButton">Controller (C)</button>
+  <button id="tuneButton">Tune the kart (T)</button>
+</div>
+
+<div class="panel" id="tune" hidden>
+  <div id="sliders"></div>
+  <button id="resetTuning">Back to normal</button>
+</div>
+
+<div class="panel" id="controller" hidden>
+  <div id="padtest"></div>
+  <p id="prompt">Buttons wrong? Teach the game your controller.</p>
+  <button id="learn">Teach buttons</button>
+  <button id="forget">Reset</button>
+</div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

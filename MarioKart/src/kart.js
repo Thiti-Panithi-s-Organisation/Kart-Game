@@ -1,0 +1,397 @@
+// Kart driving rules. This is arcade physics: the kart goes where it points,
+// and sliding is added on top, so it always stays controllable.
+// No graphics code in here, so the same rules can drive computer karts later.
+
+import { ROAD, WALL, LOOP_RADIUS, LOOP_SIDE } from './track.js';
+import { POWERS } from './powers.js';
+
+const GRAVITY = 32;
+const MOON_GRAVITY = 9;
+const MOON_JUMP = 11;
+
+// Gliding: the wings open by themselves this high above the ground.
+const GLIDE_HEIGHT = 1.2;
+const GLIDE_GRAVITY = 16;
+const GLIDE_FALL = 4; // gentle falling speed with the wings open
+const DIVE_FALL = 13; // falling speed while holding brake
+const MAX_LAUNCH = 14;
+// Loops: climbing costs speed, and at the top only speed keeps you on.
+const LOOP_GRAVITY = 15;
+const LOOP_PUSH = 4; // how much the engine helps inside a loop
+const RUN_UP = 75; // after a wipeout you restart this many metres before the loop
+const RESTART_SPEED = 14;
+const WIPEOUT_TIME = 0.9; // seconds between hitting the ground and coming back
+export const LOOP_SAFE_SPEED = 26; // enter slower than this and you will probably fall
+const STEP_UP = 0.7; // anything taller than this is a wall, like the back of a ramp
+const KART_RADIUS = 1.1;
+const MIN_DRIFT_SPEED = 12;
+
+// Hold a drift this long (seconds, roughly) to earn each boost level.
+const TIERS = [
+  { charge: 0.8, boost: 0.55 },
+  { charge: 1.8, boost: 1.0 },
+  { charge: 3.0, boost: 1.6 },
+];
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
+
+export function createKart(track) {
+  const s = track.samples[0];
+  return {
+    x: s.x, y: 0, z: s.z,
+    heading: Math.atan2(s.tx, s.tz),
+    speed: 0, // forwards
+    slide: 0, // sideways, positive is right
+    vy: 0,
+    grounded: true,
+    climb: 0, // how fast the ground is lifting the kart
+    gliding: false,
+    loop: null, // { at, angle, side, drop } while going round a loop
+    crash: null, // { vx, vy, vz, loop, landed } while falling off a loop
+    pitch: 0, // nose up or down, only for looks
+    steer: 0,
+    lean: 0, // extra body angle, only for looks
+    driftDir: 0, // -1 left, 0 not drifting, 1 right
+    charge: 0,
+    boost: 0, // seconds of boost left
+    hopHeld: false,
+    useHeld: false,
+    item: null, // the power-up being carried
+    active: { fizz: 0, moon: 0, bubble: 0, paws: 0, nap: 0 }, // seconds left of each
+    onGrass: false,
+    travel: 0, // distance along the track since the start
+    trackAt: 0,
+  };
+}
+
+export function driftTier(kart) {
+  return TIERS.filter((t) => kart.charge >= t.charge).length;
+}
+
+// input: { steer: -1..1, go: 0..1, brake: 0..1, hop: true/false, drift: true/false, use: true/false }
+// Returns what happened, for effects: { boosted, bump, used, landed, wiped, respawned }
+export function stepKart(kart, input, dt, track, T) {
+  const events = { boosted: 0, bump: 0, used: null, landed: false, wiped: false, respawned: false };
+  const { grounded } = kart;
+  let jump = 0;
+
+  kart.steer += (input.steer - kart.steer) * ease(12, dt);
+
+  // --- Power-ups ---
+  const { active } = kart;
+  for (const id in active) active[id] = Math.max(0, active[id] - dt);
+  if (input.use && !kart.useHeld && kart.item && !kart.loop && !kart.crash) {
+    events.used = kart.item;
+    active[kart.item] = POWERS[kart.item].seconds;
+    if (kart.item === 'fizz') kart.boost = Math.max(kart.boost, POWERS.fizz.seconds);
+    if (kart.item === 'moon') jump = MOON_JUMP;
+    kart.item = null;
+  }
+  kart.useHeld = input.use;
+
+  if (kart.crash) {
+    stepCrash(kart, dt, track, events);
+    return events;
+  }
+  if (kart.loop) {
+    stepLoop(kart, input, dt, track, T);
+    return events;
+  }
+
+  // --- Hop and drift ---
+  if (input.hop && !kart.hopHeld && grounded && !jump) jump = T.hop;
+  kart.hopHeld = input.hop;
+
+  if (kart.driftDir) {
+    if (!input.drift || kart.gliding) {
+      cashInDrift(kart, events);
+    } else if (kart.speed < MIN_DRIFT_SPEED * 0.75) {
+      endDrift(kart);
+    }
+  } else if (input.drift && grounded && !jump
+    && Math.abs(input.steer) > 0.3 && kart.speed > MIN_DRIFT_SPEED) {
+    kart.driftDir = Math.sign(input.steer);
+  }
+
+  const into = kart.steer * kart.driftDir; // 1 = steering into the drift
+  if (kart.driftDir && !kart.onGrass) kart.charge += dt * (T.driftCharge ?? 1) * (0.8 + 0.5 * Math.max(0, into));
+
+  // --- Speed ---
+  const boosting = kart.boost > 0;
+  kart.boost = Math.max(0, kart.boost - dt);
+  let max = T.topSpeed;
+  if (boosting) max *= T.boostPower;
+  else if (kart.gliding) max *= T.airSpeed ?? 1;
+  else {
+    if (kart.onGrass) max *= T.grassSpeed;
+    // Hard normal turns cost a little speed. Drifting does not, so it is worth learning.
+    if (!kart.driftDir && !active.paws) max *= 1 - 0.12 * Math.abs(kart.steer);
+  }
+
+  if (kart.gliding && !boosting) {
+    // Most wings just keep your speed, and some add to it. Brake dives instead, see below.
+    if ((T.airSpeed ?? 1) > 1 && kart.speed < max) kart.speed = Math.min(max, kart.speed + T.accel * 0.5 * dt);
+  } else if (input.brake > 0.1 && !boosting) {
+    if (kart.speed > 0) kart.speed -= 42 * input.brake * dt;
+    else kart.speed = Math.max(-T.topSpeed * 0.3, kart.speed - 16 * input.brake * dt);
+  } else if (boosting || input.go > 0.1) {
+    const power = boosting ? T.accel * 3 : T.accel * input.go;
+    if (kart.speed < max) {
+      kart.speed = Math.min(max, kart.speed + power * (1 - 0.85 * Math.max(0, kart.speed) / max) * dt);
+    }
+  } else {
+    kart.speed *= Math.exp(-0.9 * dt);
+    if (Math.abs(kart.speed) < 0.15) kart.speed = 0;
+  }
+  // Too fast for this surface: ease down instead of snapping.
+  if (kart.speed > max) kart.speed += (max - kart.speed) * ease(2.5, dt);
+
+  // --- Steering --- (positive = turning right)
+  let turnRate;
+  if (kart.driftDir) {
+    turnRate = kart.driftDir * T.driftTurn * (1 + 0.55 * into);
+  } else {
+    const bite = clamp(kart.speed / 8, -1, 1);
+    const calm = 1 - 0.2 * clamp(kart.speed / T.topSpeed, 0, 1);
+    turnRate = kart.steer * T.turn * bite * calm;
+  }
+  if (active.paws) turnRate *= 1.45;
+  if (!grounded) turnRate *= kart.gliding ? 0.8 * (T.airTurn ?? 1) : 0.6;
+  kart.heading -= turnRate * dt;
+
+  const slideTarget = active.paws ? 0 : -turnRate * kart.speed * (kart.driftDir ? T.driftSlide : 0.03);
+  kart.slide += (slideTarget - kart.slide) * ease(kart.driftDir ? 5 : 8, dt);
+
+  const leanTarget = kart.driftDir ? -kart.driftDir * (0.42 + 0.14 * into) : -kart.steer * 0.08;
+  kart.lean += (leanTarget - kart.lean) * ease(9, dt);
+
+  // --- Move ---
+  const fx = Math.sin(kart.heading);
+  const fz = Math.cos(kart.heading);
+  let vx = fx * kart.speed - fz * kart.slide;
+  let vz = fz * kart.speed + fx * kart.slide;
+  const from = { x: kart.x, z: kart.z };
+  kart.x += vx * dt;
+  kart.z += vz * dt;
+
+  // --- Loops ---
+  const was = kart.trackAt;
+  for (const loop of track.loops) {
+    const now = track.nearest(kart.x, kart.z);
+    if (was < loop && now.at >= loop && now.at - loop < 6) {
+      // In we go, even if the kart was in the air.
+      const side = (kart.x - now.x) * -now.tz + (kart.z - now.z) * now.tx + LOOP_SIDE;
+      cashInDrift(kart, events);
+      kart.loop = { at: loop, angle: (now.at - loop) / LOOP_RADIUS, side: clamp(side, -2.4, 2.4), drop: kart.y };
+      Object.assign(kart, { vy: 0, climb: 0, grounded: true, gliding: false, onGrass: false, slide: 0 });
+      stepLoop(kart, input, dt, track, T);
+      return events;
+    }
+    if (was >= loop && was - loop < 6 && now.at < loop && loop - now.at < 6) {
+      // Loops are one way only.
+      events.bump = Math.abs(kart.speed);
+      kart.x = from.x;
+      kart.z = from.z;
+      kart.speed *= -0.4;
+    }
+  }
+
+  // --- Walls: push back in, bounce a little, turn along the wall ---
+  let near = track.nearest(kart.x, kart.z);
+  const limit = WALL - KART_RADIUS;
+  if (near.dist > limit) {
+    const nx = (kart.x - near.x) / near.dist;
+    const nz = (kart.z - near.z) / near.dist;
+    kart.x = near.x + nx * limit;
+    kart.z = near.z + nz * limit;
+    const hit = vx * nx + vz * nz;
+    if (hit > 0) {
+      vx -= nx * hit * 1.4;
+      vz -= nz * hit * 1.4;
+      const keep = 1 - Math.min(0.4, hit / T.topSpeed * 0.5);
+      // A bubble glides along the wall at full speed.
+      if (!active.bubble) kart.speed = (vx * fx + vz * fz) * keep;
+      kart.slide = -vx * fz + vz * fx;
+      const along = Math.sign(fx * near.tx + fz * near.tz) || 1;
+      const wanted = Math.atan2(near.tx * along, near.tz * along);
+      const off = Math.atan2(Math.sin(wanted - kart.heading), Math.cos(wanted - kart.heading));
+      kart.heading += off * ease(active.bubble ? 14 : 6, dt);
+      if (hit > 3 && !active.bubble) {
+        events.bump = hit;
+        endDrift(kart);
+      }
+    }
+  }
+
+  // The road narrows before a loop and guides the kart to the way in.
+  const funnel = track.funnelAt(near.at);
+  if (funnel) {
+    const side = (kart.x - near.x) * -near.tz + (kart.z - near.z) * near.tx;
+    const push = clamp(side, funnel[0], funnel[1]) - side;
+    if (push) {
+      kart.x += push * -near.tz;
+      kart.z += push * near.tx;
+      const off = Math.atan2(near.tx, near.tz) - kart.heading;
+      if (Math.cos(off) > 0) kart.heading += Math.atan2(Math.sin(off), Math.cos(off)) * ease(5, dt);
+    }
+  }
+
+  // --- Up and down: ramps, jumps and gliding ---
+  let ground = track.groundAt(near.at);
+  if (ground - kart.y > STEP_UP) {
+    // Ran into the tall back of a ramp: bounce off it.
+    events.bump = Math.max(events.bump, Math.abs(kart.speed));
+    kart.x = from.x;
+    kart.z = from.z;
+    kart.speed *= -0.4;
+    endDrift(kart);
+    near = track.nearest(kart.x, kart.z);
+    ground = track.groundAt(near.at);
+  }
+
+  if (jump) {
+    kart.vy = jump + (grounded ? Math.max(0, kart.climb) : 0);
+    kart.grounded = false;
+  } else if (grounded && ground < kart.y - 0.15) {
+    kart.vy = clamp(kart.climb, 0, MAX_LAUNCH); // drove off the end of a ramp
+    kart.grounded = false;
+  }
+
+  if (kart.grounded) {
+    kart.climb = (ground - kart.y) / dt;
+    kart.y = ground;
+  } else {
+    // Very fast karts come down sooner, so a flight never overshoots the next corner.
+    const rush = Math.max(1, kart.speed / 34);
+    const glideGravity = active.moon ? MOON_GRAVITY : GLIDE_GRAVITY;
+    if (kart.gliding) {
+      kart.vy -= glideGravity * rush * dt;
+      kart.vy = Math.max(kart.vy, -rush * (input.brake > 0.1 ? DIVE_FALL : GLIDE_FALL * (T.airFall ?? 1)));
+    } else {
+      kart.vy -= (active.moon ? MOON_GRAVITY : GRAVITY) * dt;
+    }
+    kart.y += kart.vy * dt;
+    if (kart.y - ground > GLIDE_HEIGHT) kart.gliding = true;
+    if (kart.y <= ground) {
+      events.landed = kart.gliding;
+      Object.assign(kart, { y: ground, vy: 0, climb: 0, grounded: true, gliding: false });
+    }
+  }
+  const pitchTarget = kart.grounded ? Math.atan2(kart.climb, Math.max(8, Math.abs(kart.speed)))
+    : kart.gliding ? clamp(kart.vy * 0.035, -0.4, 0.4) : 0;
+  kart.pitch += (pitchTarget - kart.pitch) * ease(10, dt);
+
+  kart.onGrass = near.dist > ROAD + 0.5 && kart.grounded && !active.bubble;
+
+  // --- Progress: driving backwards counts down, so laps cannot be cheated ---
+  let moved = near.at - kart.trackAt;
+  if (moved > track.length / 2) moved -= track.length;
+  if (moved < -track.length / 2) moved += track.length;
+  kart.travel += moved;
+  kart.trackAt = near.at;
+
+  return events;
+}
+
+// Going round: speed holds the wheels on, and steering moves you from side to side.
+function stepLoop(kart, input, dt, track, T) {
+  const { loop } = kart;
+  const boosting = kart.boost > 0;
+  kart.boost = Math.max(0, kart.boost - dt);
+  const max = T.topSpeed * (boosting ? T.boostPower : 1);
+  if (kart.speed > max) kart.speed += (max - kart.speed) * ease(2.5, dt);
+  else if (boosting || input.go > 0.1) kart.speed += LOOP_PUSH * (boosting ? 3 : input.go) * dt;
+  if (!boosting) kart.speed -= 20 * input.brake * dt;
+  kart.speed -= LOOP_GRAVITY * Math.sin(loop.angle) * dt; // slower going up, faster coming down
+
+  loop.angle += (kart.speed / LOOP_RADIUS) * dt;
+  loop.side = clamp(loop.side + kart.steer * 7 * dt, -2.4, 2.4);
+  kart.lean += (0 - kart.lean) * ease(9, dt);
+
+  const road = track.pointAt(loop.at);
+
+  // Upside down, the push of going round has to beat gravity. On the way up, just keep moving.
+  const grip = kart.speed ** 2 / LOOP_RADIUS + LOOP_GRAVITY * Math.cos(loop.angle);
+  if (kart.speed < 2 || grip < 0) {
+    const along = kart.speed * Math.cos(loop.angle);
+    kart.crash = {
+      vx: road.tx * along,
+      vz: road.tz * along,
+      vy: kart.speed * Math.sin(loop.angle),
+      loop: loop.at,
+      landed: 0, // seconds since hitting the ground
+    };
+    kart.loop = null;
+    kart.grounded = false;
+    kart.boost = 0;
+    return;
+  }
+
+  const off = Math.atan2(road.tx, road.tz) - kart.heading;
+  kart.heading += Math.atan2(Math.sin(off), Math.cos(off)) * ease(14, dt);
+
+  if (loop.angle < Math.PI * 2) {
+    const p = track.loopPoint(loop.at, loop.angle, loop.side);
+    kart.x = p.x;
+    kart.z = p.z;
+    kart.y = p.y + loop.drop * Math.max(0, 1 - loop.angle); // settle if we came in flying
+    kart.pitch = loop.angle;
+    return;
+  }
+
+  // Out again, just past the start of the loop.
+  const beyond = 0.5 + (loop.angle - Math.PI * 2) * LOOP_RADIUS;
+  const p = track.loopPoint(loop.at, Math.PI * 2, loop.side);
+  kart.x = p.x + road.tx * beyond;
+  kart.z = p.z + road.tz * beyond;
+  kart.y = 0;
+  kart.pitch = 0;
+  kart.loop = null;
+  const { at } = track.nearest(kart.x, kart.z);
+  kart.travel += at - kart.trackAt;
+  kart.trackAt = at;
+}
+
+// Falling off a loop, hitting the ground, then coming back for another try.
+function stepCrash(kart, dt, track, events) {
+  const { crash } = kart;
+  if (!crash.landed) {
+    crash.vy -= GRAVITY * dt;
+    kart.x += crash.vx * dt;
+    kart.z += crash.vz * dt;
+    kart.y += crash.vy * dt;
+    kart.pitch += 5 * dt; // tumble
+    if (kart.y > 0) return;
+    kart.y = 0;
+    kart.speed = 0;
+    events.wiped = true;
+  }
+  crash.landed += dt;
+  if (crash.landed < WIPEOUT_TIME) return;
+
+  const at = Math.max(5, crash.loop - RUN_UP);
+  const road = track.pointAt(at);
+  Object.assign(kart, {
+    x: road.x, y: 0, z: road.z, heading: Math.atan2(road.tx, road.tz),
+    speed: RESTART_SPEED, slide: 0, steer: 0, lean: 0, pitch: 0, vy: 0, climb: 0,
+    grounded: true, onGrass: false, crash: null,
+    travel: kart.travel + at - kart.trackAt, trackAt: at,
+  });
+  events.respawned = true;
+}
+
+// Ends a drift and pays out the boost it earned.
+function cashInDrift(kart, events) {
+  const tier = driftTier(kart);
+  if (tier) {
+    kart.boost = Math.max(kart.boost, TIERS[tier - 1].boost);
+    events.boosted = tier;
+  }
+  endDrift(kart);
+}
+
+function endDrift(kart) {
+  kart.driftDir = 0;
+  kart.charge = 0;
+}
