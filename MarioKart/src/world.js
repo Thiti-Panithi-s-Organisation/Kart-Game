@@ -1239,15 +1239,27 @@ function buildPads(track, heightAt) {
     map: tex, emissiveMap: tex, emissive: new THREE.Color('#00e5ff'), emissiveIntensity: 2.2, roughness: 0.3,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
+  // One mesh for the single pads and one for boost strips, which glow much less: hundreds of
+  // pads at full glow would wash the whole screen out to white.
+  const strip = material.clone();
+  strip.emissiveIntensity = 0.45;
+  strip.color.set('#b8f4ff');
+  const dummy = new THREE.Object3D();
   const group = new THREE.Group();
-  for (const pad of track.pads) {
-    const p = track.pointAt(pad.at + PAD.length / 2);
-    const h = heightAt(pad.at);
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(PAD.half * 2, PAD.length), material);
-    m.rotation.set(-Math.PI / 2, 0, Math.atan2(p.tx, p.tz) + Math.PI);
-    m.position.set(p.x + p.rx * pad.side, (Number.isNaN(h) ? 0 : h) + 0.06, p.z + p.rz * pad.side);
+  for (const [pads, mat] of [[track.pads.filter((p) => !p.strip), material], [track.pads.filter((p) => p.strip), strip]]) {
+    if (!pads.length) continue;
+    const pieces = pads.map((pad) => {
+      const p = track.pointAt(pad.at + PAD.length / 2);
+      const h = heightAt(pad.at);
+      dummy.rotation.set(-Math.PI / 2, 0, Math.atan2(p.tx, p.tz) + Math.PI);
+      dummy.position.set(p.x + p.rx * pad.side, (Number.isNaN(h) ? 0 : h) + 0.06, p.z + p.rz * pad.side);
+      dummy.updateMatrix();
+      return new THREE.PlaneGeometry(PAD.half * 2, PAD.length).applyMatrix4(dummy.matrix);
+    });
+    const m = new THREE.Mesh(mergeGeometries(pieces), mat);
     m.receiveShadow = true;
     group.add(m);
+    pieces.forEach((g) => g.dispose());
   }
   group.userData.texture = tex;
   return group;

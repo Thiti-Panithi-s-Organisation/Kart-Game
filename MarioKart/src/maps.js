@@ -85,8 +85,8 @@ export const BUILT_IN = [
       { water: true, depth: 6, points: [[120, -520, 8], [110, -450, 13], [60, -250, 14], [130, -60, 14], [60, 150, 13], [120, 330, 12], [75, 520, 10], [65, 590, 6]] },
       { water: true, depth: 6, points: [[1140, 255, 6], [1180, 250, 12], [1350, 200, 14], [1550, 280, 14], [1750, 230, 13], [1950, 300, 12], [2010, 320, 6]] },
     ],
-    // Free-flowing points: the spline through them does the curving. The only straight runs are
-    // the two crossings, which meet the canyon head on.
+    // Free-flowing points: the spline through them does the curving. The straight runs are the
+    // two crossings, which meet the canyon head on, and the 2 km Boost Run (its points sit on one line).
     points: [
       [-740, 40], [-690, 140], [-640, 240], // start
       [-540, 310], [-420, 330], [-300, 360], [-245, 410], [-236, 460],
@@ -98,14 +98,17 @@ export const BUILT_IN = [
       [1470, 690], [1430, 800], [1330, 860], // round the east tip
       [1380, 960], [1520, 1000], [1630, 945], [1690, 840], // the Sky Ramp: up into the clouds...
       [1704, 720], [1706, 600], [1706, 480], [1704, 360], [1700, 240], // ...and a long glide down, over a river
-      [1665, 110], [1560, 35], [1420, 5], [1250, -15], [1060, -50], [950, -78], // home...
-      [880, -62], [835, -18], [775, 80], [690, 220], [605, 360], [545, 458], // ...flat out into the middle...
+      [1698, 120], [1704, -20], [1718, -220], [1738, -450], [1762, -700], [1782, -950], // south...
+      [1805, -1180], [1826, -1340], [1829, -1412], [1829, -1472], [1826, -1489], [1817, -1504], [1804, -1515], [1788, -1521], [1770, -1521], [1754, -1515], [1741, -1504], [1716, -1463], [1690, -1421], [1648, -1352], [1586, -1250], // ...round a hairpin...
+      [1534, -1165], [1403, -951], [1273, -738], [1143, -524], [1013, -311], [883, -97], [753, 116], [623, 330],
+      [545, 458], // ...and the Boost Run: 2 km dead straight into the middle, lined with pads...
       [505, 525], [460, 572], [415, 568], [392, 520], // ...hairpin on the canyon's lip...
       [375, 430], [325, 345], [262, 268], [228, 170], [242, 65], [222, -35], // ...and a swerve back out
       [100, -140], [-40, -105], [-240, -165], // ...and the waves
       [-430, -110], [-600, -60], [-720, -40],
     ],
     loops: [{ near: [-680, 160] }, { near: [707, 1000] }],
+    strips: [{ from: [1653, -1361], to: [613, 347] }],
     bridges: [{ near: [707, 550] }, { near: [95, -140] }, { near: [1700, 245] }],
     arches: [{ near: [230, 905] }, { near: [690, 220] }, { near: [-420, 330] }],
     // The canyon jump, the Sky Ramp, a mega ramp and jumps that curve with the road.
