@@ -355,7 +355,13 @@ export function createTrack({ points, ramps, loops, pads, strips, canyons, bridg
   }
   pads = pads.filter((p) => p.at > 0).sort((a, b) => a.at - b.at);
 
+  // The ground away from the road: flat, apart from canyons and river beds.
+  const terrainAt = (x, z) => {
+    const c = canyons.find((k) => k.inside(x, z));
+    return c ? -c.depth : 0;
+  };
+
   return {
-    samples, length, ramps, loops, pads, canyons, bridges, arches, nearest, pointAt, groundAt, loopPoint, funnelAt,
+    samples, length, ramps, loops, pads, canyons, bridges, arches, nearest, pointAt, groundAt, terrainAt, loopPoint, funnelAt,
   };
 }
