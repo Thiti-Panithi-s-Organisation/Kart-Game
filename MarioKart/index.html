@@ -56,6 +56,9 @@
   .panel { position: fixed; top: 70px; right: 24px; width: 290px; padding: 16px; border-radius: 14px; background: #2d2a3ae6; font-size: 14px; }
   .panel label { display: block; margin-bottom: 8px; }
   .panel input { width: 100%; accent-color: #ff8a5c; }
+  .panel .note { margin: 4px 0 10px; font-size: 12px; color: #c9c3d6; }
+  #tuned { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 6px 12px; border-radius: 10px; background: #ff8a5ccc; color: #fff; font-size: 13px; pointer-events: none; }
+  body:not(.racing) #tuned, body:not(.racing) #tuneButton { display: none; }
   #padtest { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px ui-monospace, monospace; }
   #prompt { font-size: 20px; min-height: 52px; color: #ffc93c; }
   body:not(.racing) .hud, body:not(.racing) #mapsButton { display: none !important; }
@@ -231,8 +234,11 @@
 
 <div class="panel" id="tune" hidden>
   <div id="sliders"></div>
+  <p class="note">Just for fun: back to normal when you pick the next race.</p>
   <button id="resetTuning">Back to normal</button>
 </div>
+
+<div id="tuned" hidden>Tuned kart: T to change, or Back to normal</div>
 
 <div class="panel" id="controller" hidden>
   <div id="padtest"></div>

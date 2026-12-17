@@ -3,7 +3,7 @@
 import { createTrack } from './track.js';
 import { stepKart, driftTier, LOOP_SAFE_SPEED } from './kart.js';
 import { readInput, keyPressed, getPad, rumble, learn, stopLearning, forgetPad } from './input.js';
-import { tuning, SLIDERS, saveTuning, resetTuning } from './tuning.js';
+import { tuning, SLIDERS, resetTuning, isTuned } from './tuning.js';
 import { createScene, layout } from './scene.js';
 import { createMenu } from './menu.js';
 import { tuneFor } from './garage.js';
@@ -47,6 +47,9 @@ function startRace(map) {
   const old = map.id === 'loop' ? localStorage.getItem('kart-best-1906') : 0;
   best = Number(localStorage.getItem(bestKey) || old) || 0;
   scene.load(track, cubes, map.biome);
+  // Every race from the menus starts on the normal numbers; slider play lasts one race.
+  resetTuning();
+  drawSliders();
   // Everyone on this computer, one screen each. Computer racers and players online join this
   // list later, each with their own build and look.
   locals = menu.players.list.map((p, seat) => {
@@ -66,6 +69,7 @@ function startRace(map) {
 
 function openMenu() {
   document.body.classList.remove('racing');
+  $('tune').hidden = true; // the sliders belong to a race
   menu.open();
 }
 
@@ -229,11 +233,17 @@ function drawSliders() {
     const slider = Object.assign(document.createElement('input'), { type: 'range', min, max, step: stepBy });
     slider.value = tuning[key];
     const show = () => { name.textContent = `${label}: ${tuning[key]}`; };
-    slider.oninput = () => { tuning[key] = Number(slider.value); saveTuning(); show(); };
+    slider.oninput = () => { tuning[key] = Number(slider.value); show(); showTuned(); };
     show();
     row.append(name, slider);
     return row;
   }));
+  showTuned();
+}
+
+// While the sliders are off normal, say so, and how to get back.
+function showTuned() {
+  $('tuned').hidden = !isTuned();
 }
 
 function toggle(id) {
@@ -279,7 +289,7 @@ function frame(now) {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
 
-  if (keyPressed('KeyT')) toggle('tune');
+  if (keyPressed('KeyT') && document.body.classList.contains('racing')) toggle('tune');
   if (keyPressed('KeyC')) toggle('controller');
   if (keyPressed('KeyG')) toggleGraphics();
   drawPadTest();

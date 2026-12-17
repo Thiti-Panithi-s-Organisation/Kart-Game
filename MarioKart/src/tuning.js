@@ -1,5 +1,5 @@
 // Every number that decides how the kart FEELS lives here.
-// Press T in the game to change them with sliders while driving.
+// Press T in the game to change them with sliders while driving (just for that race).
 // Units: 1 unit is roughly 1 metre, speeds are units per second.
 
 export const DEFAULTS = {
@@ -33,26 +33,19 @@ export const SLIDERS = {
   camDistance: ['Camera distance', 4, 16, 0.5],
 };
 
-// Only sliders you moved are saved, so later changes to the defaults still reach you.
-// (v3: earlier versions saved every value, which froze the old defaults in place.)
-const KEY = 'kart-tuning-v3';
+// The sliders are for playing around: changes last until the next race starts from the menus
+// (R to restart keeps them), and are never saved, so they can't leak into later races.
+export const tuning = { ...DEFAULTS };
 
-export const tuning = { ...DEFAULTS, ...load() };
-
-function load() {
-  try {
-    return JSON.parse(localStorage.getItem(KEY)) || {};
-  } catch {
-    return {};
-  }
+// Earlier versions saved the sliders on this computer. Forget those so nobody stays stuck with them.
+for (const old of ['kart-tuning', 'kart-tuning-v2', 'kart-tuning-v3']) {
+  try { localStorage.removeItem(old); } catch { /* storage blocked: nothing saved anyway */ }
 }
 
-export function saveTuning() {
-  const changed = Object.fromEntries(Object.entries(tuning).filter(([k, v]) => v !== DEFAULTS[k]));
-  localStorage.setItem(KEY, JSON.stringify(changed));
+export function isTuned() {
+  return Object.keys(DEFAULTS).some((k) => tuning[k] !== DEFAULTS[k]);
 }
 
 export function resetTuning() {
   Object.assign(tuning, DEFAULTS);
-  localStorage.removeItem(KEY);
 }
