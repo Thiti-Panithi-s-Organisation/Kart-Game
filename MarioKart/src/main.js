@@ -10,6 +10,7 @@ import { tuneFor } from './garage.js';
 import { lapsFor } from './maps.js';
 import { POWERS, createCubes, stepCubes, pickUp, drawIcon } from './powers.js';
 import { createRacer, lineUp, IDLE } from './racers.js';
+import { GRID_SIZE, makeComputerRacers, drive, resetDriver } from './ai.js';
 import { createMinimap } from './minimap.js';
 import { createDummies } from './dummies.js';
 import { PLAYER_COLORS, lookOf, nameOf } from './players.js';
@@ -50,15 +51,18 @@ function startRace(map) {
   // Every race from the menus starts on the normal numbers; slider play lasts one race.
   resetTuning();
   drawSliders();
-  // Everyone on this computer, one screen each. Computer racers and players online join this
-  // list later, each with their own build and look.
+  // Everyone on this computer, one screen each.
   locals = menu.players.list.map((p, seat) => {
     const r = createRacer({ id: `p${seat + 1}`, name: nameOf(p) || `Player ${seat + 1}`, control: 'local', build: p.build, look: lookOf(p), char: p.char });
     r.seat = seat; // which keys and controller drive them, see input.js
     return r;
   });
   player = locals[0];
-  racers = [...locals];
+  // Computer racers fill the grid, each with a roster driver none of the players picked. They start
+  // in front and the players at the back, so there is a pack to chase. Players online will take
+  // places from the computer racers later.
+  const computers = makeComputerRacers(GRID_SIZE - locals.length, locals);
+  racers = [...computers, ...locals];
   scene.setRacers(racers);
   scene.setScreens(locals.length);
   makeHuds();
@@ -76,6 +80,7 @@ function openMenu() {
 function restart() {
   racers.forEach((r, slot) => {
     lineUp(r, track, slot);
+    if (r.ai) resetDriver(r);
     r.fx = {};
     r.snapCamera = true;
   });
@@ -117,6 +122,7 @@ function step(inputs) {
   if (racers.some((r) => !r.finished)) stepCubes(cubes, STEP);
   for (const r of racers) {
     r.lapTime += STEP;
+    if (r.control === 'ai' && !r.finished) drive(r, track, racers, STEP, locals);
     const controls = r.finished ? IDLE : r.control === 'local' ? inputs[r.seat] : r.input;
     const events = stepKart(r.kart, controls, STEP, track, r.T);
     const got = !r.finished && pickUp(cubes, r.kart);
@@ -341,14 +347,14 @@ function smooth({ kart, before }, mix) {
 }
 
 // For testing: open the game with #debug to reach the karts from the browser console.
-// game.addRacer() puts a standing kart with your build on the grid, to see more than one racer.
+// game.addRacer() puts an extra standing kart with your build on the grid.
 if (location.hash === '#debug') {
   window.game = {
     get kart() { return player.kart; }, get racers() { return racers; }, get player() { return player; },
     get track() { return track; }, restart, scene,
     snap() { for (const r of locals) { r.before = { ...r.kart }; r.snapCamera = true; } },
     addRacer(o = {}) {
-      const r = createRacer({ id: `test-${racers.length}`, name: `Racer ${racers.length + 1}`, control: 'ai', build: player.build, look: player.look, char: player.char, ...o });
+      const r = createRacer({ id: `test-${racers.length}`, name: `Racer ${racers.length + 1}`, control: 'remote', build: player.build, look: player.look, char: player.char, ...o });
       racers.push(r);
       lineUp(r, track, racers.length - 1);
       r.fx = {};

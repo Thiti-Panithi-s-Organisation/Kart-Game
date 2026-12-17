@@ -158,7 +158,14 @@ function makePath(points, closed) {
   // The spot on the middle of the road this many metres from the start.
   function pointAt(at) {
     if (!closed) at = Math.max(0, Math.min(length - 1e-6, at));
-    const i = samples.findIndex((s) => s.at > at);
+    // The first sample past `at` (count when there is none), by halving: computer racers ask a lot.
+    let lo = 0;
+    let hi = count;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (samples[mid].at > at) hi = mid; else lo = mid + 1;
+    }
+    const i = lo === count ? -1 : lo;
     const a = samples[(i - 1 + count) % count];
     const b = samples[(i + count) % count];
     const t = (at - a.at) / ((i > 0 ? b.at : length) - a.at);

@@ -36,6 +36,8 @@
   body.split.racing #buttons { display: none; }
   .speed { font-size: 3.56em; font-variant-numeric: tabular-nums; }
   .place { bottom: 14px; left: 24px; font-size: 3em; }
+  /* Alone, the controls help fills the bottom left: the place sits just above it. */
+  body:not(.split) .place { bottom: 150px; }
   .center { inset: 22% 0 auto; text-align: center; }
   .big { font-size: 6.1em; line-height: 1.1; }
   .small { font-size: 1.33em; }

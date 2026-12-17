@@ -1,4 +1,4 @@
-// Everyone in a race: you, and later computer racers and players online.
+// Everyone in a race: you, computer racers (ai.js), and later players online.
 // No graphics in here. What makes a racer who they are (id, name, control, build, look) is
 // plain data, so it can be saved, or sent to another computer, as it is.
 
@@ -9,7 +9,7 @@ const GRID_SIDE = 3.5; // metres either side of the middle of the road
 const GRID_ROW = 7; // metres between rows
 
 // control: 'local' (this keyboard or controller), 'ai' or 'remote'. Only 'local' reads the controls;
-// the others drive with whatever is put in racer.input, until a driver for them is written.
+// the others drive with whatever is put in racer.input: ai.js fills it for computer racers.
 // build: the garage's { vehicle, engine, wheels, glider } parts. look: the driver's appearance.
 // char: which driver from roster.js ('custom' for one made in the garage).
 export function createRacer({ id, name, control = 'local', build, look, char = 'custom' }) {

@@ -75,6 +75,20 @@ flat on a canvas, for the minimap and player tags.
    it back. When everyone has voted the winner is drawn (a tie is a lucky pick). Start or Enter
    races with the votes so far.
 
+## Computer racers
+
+Every race has 10 karts. The players on this computer start at the back of the grid and computer
+racers fill the other places. Each computer racer gets a random vehicle, engine, wheels and glider,
+and a driver from the roster that no player picked, so nobody appears twice. If more places are
+left than roster drivers (one player on a roster driver leaves 8 free for 9 places), the rest get
+a made-up driver with a random look.
+
+They follow the road (and sometimes take a side route), slow down for tight bends, go flat out
+before loops and canyon jumps, drift through long bends for the boost, back out when stuck, and
+use the power-ups they pick up. One far ahead of every player eases off a little, and one far
+behind stops holding back. How they drive is in `src/ai.js`; `setItemRule(fn)` there swaps in a
+different rule for when they use items.
+
 ## Split screen
 
 Each player gets their own part of the screen, camera and numbers (name, lap, time, place, speed,
@@ -130,6 +144,7 @@ A canyon jump sizes its gap to where the road crosses the canyon.
 | `assets/` | 3D models made in Blender: 12 kinds of tree and prop (5 versions each) and the 6 vehicles |
 | `art/` | The Blender scripts that make `assets/`, and preview pictures |
 | `src/main.js` | Game loop, laps, on-screen text |
+| `src/ai.js` | Computer racers: who fills the grid, and how they drive |
 | `src/minimap.js` | The minimap: the whole track from above, with a marker for every racer |
 | `src/dummies.js` | Stand-in racers for trying the minimap: open the game with `?dummies=3` |
 
@@ -149,5 +164,4 @@ Add `--preview out.png` to either script to render a picture of what it made.
 
 - Coins
 - Power-ups that affect other racers
-- Computer racers
 - Sound and music
