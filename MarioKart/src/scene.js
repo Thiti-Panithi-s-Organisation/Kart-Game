@@ -13,6 +13,11 @@ import { TUNNEL_HEIGHT, LOOP_RADIUS } from './track.js';
 const SPARKS = ['#fff4d6', '#3dff8a', '#ffd21f', '#ff3df0']; // dust, then boost levels 1 to 3
 const QUALITY_KEY = 'kart-graphics';
 const CONFETTI = ['#ff2d55', '#ffcc00', '#00c2ff', '#7c4dff', '#00e676', '#ff6d00'];
+// Bursts when a kart is hit, by what hit it.
+const HIT_COLORS = {
+  spin: ['#f08a3c', '#ffe14d'], tumble: ['#ffffff', '#bfe9ff'], gumdrop: ['#ff3d8b', '#ffd1e4'], jelly: ['#2fc77a', '#b8ffd9'],
+  soap: ['#bfe9ff', '#ffffff'], balloon: ['#ff7a1a', '#ffe14d'], frosting: ['#f49ac1', '#fff3e0'], glitter: ['#b77cff', '#ffffff'], dark: ['#3b3552', '#7d74a8'],
+};
 
 // Most triangles to draw in a frame, shadows and every screen included. Far scenery thins out to stay under.
 const TRIANGLES_HIGH = 1_000_000;
@@ -118,6 +123,7 @@ export function createScene() {
   let world = null;
   let sky = null;
   let drawCubes = () => {};
+  const drawThings = buildThings(scene);
   const glow = createParticles(scene, { max: 2500, glow: true });
   const smoke = createParticles(scene, { max: 1800 });
   const skids = createSkids(scene);
@@ -155,7 +161,7 @@ export function createScene() {
   // info: { boosting, gliding, active, wrecked }
   function pose(k, { x, y, z, heading, lean, pitch, steer, speed }, info, T, dt) {
     k.root.position.set(x, y, z);
-    k.root.rotation.set(-pitch, heading + lean, info.gliding ? steer * 0.3 : 0, 'YXZ');
+    k.root.rotation.set(-pitch, heading + lean + (info.spin || 0), info.gliding ? steer * 0.3 : 0, 'YXZ');
     k.root.visible = !info.wrecked;
 
     // Wings spring open in the air and fold away on landing.
@@ -168,7 +174,6 @@ export function createScene() {
     k.body.rotation.x = info.boosting ? -0.06 : 0;
     for (const w of k.wheels) {
       w.spin.rotation.x += (speed * dt) / w.radius;
-      w.tyre.color.set(info.active.paws ? 0xff8a1c : 0x221d2e);
       if (w.front) w.pivot.rotation.y = -steer * 0.45;
     }
     for (const f of k.flames) {
@@ -177,6 +182,12 @@ export function createScene() {
     }
     k.bubble.visible = info.active.bubble > 0;
     k.bubble.rotation.y += dt;
+    // A Brolly held up behind the driver; a party balloon tugging the back of the kart.
+    k.brolly ??= makeBrolly(k.root);
+    k.brolly.visible = info.active.brolly > 0;
+    k.balloon ??= makeBalloon(k.root);
+    k.balloon.visible = info.active.lift > 0;
+    if (k.balloon.visible) k.balloon.children[0].position.y = 3.2 + Math.sin(clock * 6) * 0.15;
   }
 
   // One racer's kart and everything it throws up: sparks, dust, skids, flames, bursts, its shadow.
@@ -234,6 +245,8 @@ export function createScene() {
     if (fx.bump) burst(x + fwd[0] * 1.2, y + 0.8, z + fwd[1] * 1.2, 14, { color: '#ffe14d', speed: 6, size: 0.25, life: 0.4 });
     if (fx.boosted) burst(x - fwd[0] * 1.5, y + 0.6, z - fwd[1] * 1.5, 10 + fx.boosted * 8, { color: SPARKS[fx.boosted], speed: 7, size: 0.35 });
     if (fx.used) burst(x, y + 1.2, z, 50, { color: POWERS[fx.used].color, speed: 9, size: 0.4, life: 0.7 });
+    if (fx.hit === 'blocked') burst(x, y + 1.2, z, 60, { color: ['#bfe9ff', '#ffffff'], speed: 10, size: 0.35, life: 0.5 });
+    else if (fx.hit) burst(x, y + 1.4, z, 40, { color: HIT_COLORS[fx.hit] || ['#ffe14d', '#ffffff'], speed: 8, size: 0.4, life: 0.6 });
     if (fx.airJump) burst(x, y + 0.1, z, 24, { color: ['#ffffff', '#bfe9ff'], speed: 6, size: 0.35, life: 0.45, gravity: 2, lift: -0.4 });
     if (fx.pad) burst(x - fwd[0], y + 0.4, z - fwd[1], 30, { color: ['#00e5ff', '#ffffff'], speed: 8, size: 0.35, lift: 0.6 });
     if (r.finished && !e.finished) burst(x, y + 2, z, 160, { color: CONFETTI, speed: 16, size: 0.5, life: 2.2, gravity: 6, lift: 1.4 });
@@ -263,6 +276,7 @@ export function createScene() {
     const fx = r.fx || {};
     const camera = s.camera;
     if (fx.landed) s.shake = Math.min(1, s.shake + 0.45);
+    if (fx.hit && fx.hit !== 'blocked') s.shake = Math.min(1, s.shake + 0.6);
     if (fx.bump) s.shake = Math.min(1, s.shake + Math.min(0.7, fx.bump / 25));
     if (fx.wiped) s.shake = 1;
     if (fx.pad) s.shake = Math.min(1, s.shake + 0.25);
@@ -420,8 +434,10 @@ export function createScene() {
     //   view: the kart state, already smoothed between physics steps
     //   fx: what happened since the last frame (landed, bump, boosted, used, wiped, pad, airJump)
     // follow: one per screen, in screen order, [{ id, snapCamera }]: whose kart it chases
-    render(dt, now, follow) {
+    // things: what racers have thrown or dropped on the road (powers.js).
+    render(dt, now, follow, things = []) {
       clock += dt;
+      drawThings(things, clock);
       wind.value = clock;
       const byId = new Map(now.map((r) => [r.id, r]));
       for (const r of now) drawKart(r, dt);
@@ -480,10 +496,14 @@ function buildCubes(group, cubes, onTaken) {
   const map = new THREE.CanvasTexture(drawIcon('mystery'));
   map.colorSpace = THREE.SRGBColorSpace;
   const material = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.55, roughness: 0.25 });
+  const goldMap = new THREE.CanvasTexture(drawIcon('gold'));
+  goldMap.colorSpace = THREE.SRGBColorSpace;
+  const goldMaterial = new THREE.MeshStandardMaterial({ map: goldMap, emissiveMap: goldMap, emissive: 0xffffff, emissiveIntensity: 0.6, roughness: 0.15, metalness: 0.3 });
   const ringGeo = new THREE.TorusGeometry(1.45, 0.06, 6, 40);
   const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd21f').multiplyScalar(3.5) });
-  const items = cubes.map(() => {
-    const cube = new THREE.Mesh(geo, material);
+  const items = cubes.map((c) => {
+    const cube = new THREE.Mesh(geo, c.gold ? goldMaterial : material);
+    if (c.gold) cube.scale.setScalar(1.25);
     cube.castShadow = true;
     const ring = new THREE.Mesh(ringGeo, ringMat);
     group.add(cube, ring);
@@ -501,10 +521,104 @@ function buildCubes(group, cubes, onTaken) {
       it.cube.position.set(c.x, y, c.z);
       it.cube.rotation.y = c.facing + Math.sin(t * 1.5 + i) * 0.35;
       const grow = c.wait ? Math.max(0.001, 1 - c.wait * 4) : 1; // grows back at the end
-      it.cube.scale.setScalar(grow);
+      it.cube.scale.setScalar(grow * (c.gold ? 1.25 : 1));
       it.ring.position.set(c.x, y, c.z);
       it.ring.rotation.set(Math.PI / 2 + Math.sin(t + i) * 0.4, t * 2 + i, 0);
       it.ring.scale.setScalar(grow);
     });
+  };
+}
+
+// --- Power-ups out on the road ---
+
+function makeBrolly(root) {
+  const g = new THREE.Group();
+  const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.5, 0.7, 8, 1, true), new THREE.MeshStandardMaterial({ color: '#e8505b', roughness: 0.5, side: THREE.DoubleSide }));
+  canopy.position.y = 2.6;
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.6), new THREE.MeshStandardMaterial({ color: '#2d2a3a' }));
+  stick.position.y = 1.9;
+  g.add(canopy, stick);
+  g.position.z = -1.2; // behind the driver
+  g.rotation.x = -0.5; // tipped back, to catch what comes from behind
+  g.visible = false;
+  root.add(g);
+  return g;
+}
+
+function makeBalloon(root) {
+  const g = new THREE.Group();
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.75, 16, 12), new THREE.MeshStandardMaterial({ color: '#ff7a1a', roughness: 0.3 }));
+  ball.scale.y = 1.2;
+  ball.position.y = 3.2;
+  const str = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 2.4), new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+  str.position.y = 1.8;
+  g.add(ball, str);
+  g.position.z = -1;
+  g.visible = false;
+  root.add(g);
+  return g;
+}
+
+// One mesh per thing, reused from frame to frame: gumdrops, jelly, soap, tops, snowballs, balloons.
+function buildThings(scene) {
+  const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.35, ...o });
+  const kinds = {
+    gumdrop: () => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.9, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), std('#ff3d8b', { emissive: '#ff3d8b', emissiveIntensity: 0.25 }));
+      m.scale.y = 1.3;
+      return m;
+    },
+    jelly: () => new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.8, 2.2), std('#2fc77a', { transparent: true, opacity: 0.75, emissive: '#2fc77a', emissiveIntensity: 0.3 })),
+    soap: () => {
+      const m = new THREE.Mesh(new THREE.CircleGeometry(2.4, 24), std('#bfe9ff', { transparent: true, opacity: 0.8, roughness: 0.05 }));
+      m.rotation.x = -Math.PI / 2;
+      return m;
+    },
+    top: () => {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.ConeGeometry(0.9, 1.3, 12), std('#f08a3c', { emissive: '#f08a3c', emissiveIntensity: 0.3 }));
+      body.rotation.x = Math.PI;
+      body.position.y = 0.75;
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.12, 6, 20), std('#ffe14d'));
+      band.rotation.x = Math.PI / 2;
+      band.position.y = 1.2;
+      g.add(body, band);
+      return g;
+    },
+    snowball: () => new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), std('#ffffff', { roughness: 0.8, emissive: '#bfe9ff', emissiveIntensity: 0.15 })),
+    balloon: () => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.75, 16, 12), std('#ff7a1a'));
+      m.scale.y = 1.2;
+      return m;
+    },
+  };
+  const pools = Object.fromEntries(Object.keys(kinds).map((k) => [k, []]));
+  return (things, clock) => {
+    const used = Object.fromEntries(Object.keys(kinds).map((k) => [k, 0]));
+    for (const t of things) {
+      const pool = pools[t.kind];
+      if (!pool) continue;
+      let m = pool[used[t.kind]++];
+      if (!m) {
+        m = kinds[t.kind]();
+        m.traverse((o) => { o.castShadow = true; });
+        scene.add(m);
+        pool.push(m);
+      }
+      m.visible = true;
+      const bob = t.kind === 'balloon' ? 0 : 0.05;
+      m.position.set(t.x, t.y + bob, t.z);
+      if (t.kind === 'jelly') {
+        m.position.y = t.y + 0.9;
+        m.scale.set(1 + Math.sin(clock * 9 + t.x) * 0.06, 1 - Math.sin(clock * 9 + t.x) * 0.06, 1 + Math.sin(clock * 9 + t.x) * 0.06);
+      } else if (t.kind === 'soap') m.position.y = t.y + 0.06;
+      else if (t.kind === 'top') m.rotation.y = clock * 30;
+      else if (t.kind === 'snowball') {
+        m.scale.setScalar(t.r);
+        m.position.y = t.y + t.r;
+        m.rotation.x = t.age * 8;
+      } else if (t.kind === 'gumdrop') m.rotation.y = t.age;
+    }
+    for (const k of Object.keys(pools)) for (let i = used[k]; i < pools[k].length; i++) pools[k][i].visible = false;
   };
 }

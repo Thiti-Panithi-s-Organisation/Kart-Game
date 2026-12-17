@@ -1,4 +1,4 @@
-// Turns a controller or the keyboard into { steer, go, brake, hop, drift, use }.
+// Turns a controller or the keyboard into { steer, go, brake, hop, drift, use, swap }.
 // On the keyboard hop and drift are separate keys; on a controller one button does both.
 // Controllers the browser does not recognise can be taught with learn().
 
@@ -10,7 +10,8 @@ const STANDARD = {
   go: [{ button: 0 }, { button: 7 }],
   brake: [{ button: 1 }, { button: 6 }],
   drift: [{ button: 5 }, { button: 4 }],
-  use: [{ button: 2 }, { button: 3 }],
+  use: [{ button: 2 }],
+  swap: [{ button: 3 }], // trades your two power-ups round
 };
 
 export const LEARN_STEPS = [
@@ -19,6 +20,7 @@ export const LEARN_STEPS = [
   ['brake', 'Press the button for BRAKE'],
   ['drift', 'Press the button for HOP / DRIFT'],
   ['use', 'Press the button for POWER-UP'],
+  ['swap', 'Press the button to SWAP power-ups'],
 ];
 
 const keys = new Set();
@@ -64,11 +66,11 @@ function mapFor(pad) {
 // Player 1 always sits in seat 0 with pad 'rest', so on their own they drive with anything.
 
 const KEYS = {
-  all: { left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], go: ['ArrowUp', 'KeyW'], brake: ['ArrowDown', 'KeyS'], hop: ['Space'], drift: ['KeyQ'], use: ['KeyE'] },
-  left: { left: ['KeyA'], right: ['KeyD'], go: ['KeyW'], brake: ['KeyS'], hop: ['Space'], drift: ['KeyQ'], use: ['KeyE'] },
+  all: { left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], go: ['ArrowUp', 'KeyW'], brake: ['ArrowDown', 'KeyS'], hop: ['Space'], drift: ['KeyQ'], use: ['KeyE'], swap: ['KeyF'] },
+  left: { left: ['KeyA'], right: ['KeyD'], go: ['KeyW'], brake: ['KeyS'], hop: ['Space'], drift: ['KeyQ'], use: ['KeyE'], swap: ['KeyF'] },
   // The second player on one keyboard: Right Shift hops and drifts (like a controller's shoulder
-  // button), and the key under it, / (or - on some keyboards), uses a power-up.
-  right: { left: ['ArrowLeft'], right: ['ArrowRight'], go: ['ArrowUp'], brake: ['ArrowDown'], hop: ['ShiftRight'], drift: ['ShiftRight'], use: ['Slash', 'Minus'] },
+  // button), the key under it, / (or - on some keyboards), uses a power-up, and . swaps them.
+  right: { left: ['ArrowLeft'], right: ['ArrowRight'], go: ['ArrowUp'], brake: ['ArrowDown'], hop: ['ShiftRight'], drift: ['ShiftRight'], use: ['Slash', 'Minus'], swap: ['Period'] },
 };
 
 let seats = [{ keys: 'all', pad: 'rest' }];
@@ -108,7 +110,7 @@ function read(pad, b) {
 
 const strongest = (pad, list) => Math.max(0, ...list.map((b) => read(pad, b)));
 
-// The controls of the player in seat `slot`: { steer, go, brake, hop, drift, use, restart }.
+// The controls of the player in seat `slot`: { steer, go, brake, hop, drift, use, swap, restart }.
 // R and Enter restart for everybody, so they count for player 1 only (or anybody, slot -1).
 export function readInput(slot = 0) {
   const seat = seatOf(slot) || {};
@@ -121,12 +123,13 @@ export function readInput(slot = 0) {
     hop: down('hop'),
     drift: down('drift'),
     use: down('use'),
+    swap: down('swap'),
     restart: slot <= 0 && (keyPressed('KeyR') || keyPressed('Enter')),
   };
 
   const pad = getPad(slot);
   if (!pad) return out;
-  if (learning && slot <= 0) { updateLearning(pad); return { ...out, steer: 0, go: 0, brake: 0, hop: false, drift: false, use: false }; }
+  if (learning && slot <= 0) { updateLearning(pad); return { ...out, steer: 0, go: 0, brake: 0, hop: false, drift: false, use: false, swap: false }; }
 
   const map = mapFor(pad);
   let stick = read(pad, map.steer[0]);
@@ -147,6 +150,7 @@ export function readInput(slot = 0) {
   out.drift = out.drift || shoulder;
   // Controllers taught before power-ups existed have no button for this yet.
   out.use = out.use || strongest(pad, map.use || []) > 0.4;
+  out.swap = out.swap || strongest(pad, map.swap || []) > 0.4;
   return out;
 }
 

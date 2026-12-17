@@ -58,13 +58,49 @@ on the driver screen. The models and moves are in `src/driver.js`: `buildCharact
 on its own for the picker, `buildSeated` puts one in a kart. `src/face.js` draws any driver's face
 flat on a canvas, for the minimap and player tags.
 
+## Power-ups
+
+Drive through a mystery box to get a power-up. You carry **two**: the big slot is used next
+(E, / for the second keyboard player, or the left controller button) and the small one moves up
+after it. **Swap** trades them round (F, the full stop key, or the top controller button). A box
+only fills an empty slot, so with both full you drive through and it stays for whoever is next.
+
+What a box gives depends on your place: the leaders get defence and small boosts, the middle of
+the pack gets sabotage, the back gets catch-up and big boosts. **Gold boxes** sit on the brave
+lines (where a jump lands, just out of a loop, half way along a side road) and always give one of
+the strong ones. Rows of boxes come about every 250 m and are back 2.5 s after someone takes one.
+
+| | Power-up | What it does |
+| --- | --- | --- |
+| Speed | Fizz Blast | Long boost, 5 s |
+| | Zap Pop | A 1 s burst, much faster than any other boost |
+| | Fizz Trio | Three 1 s bursts at Fizz Blast speed, one per press |
+| | Hot Sauce | Drifts charge twice as fast for 6 s |
+| | Moon Hop | Giant floaty jump |
+| Sabotage | Spinner Top | Thrown ahead, follows the road: the first kart it hits spins right round |
+| | Gumdrop | Dropped behind: whoever hits it is stuck at half speed for 1.5 s |
+| | Snowball | Rolled straight ahead, grows, bowls over everyone it hits until it breaks on the wall |
+| | Jelly Block | Dropped behind: bounces karts off sideways |
+| | Party Balloon | Flies to the racer two places ahead and lifts their back wheels for 2 s |
+| | Soap Slick | Dropped behind: karts slide about for a moment |
+| Sight only | Frosting Splat | Splats the screens of everyone ahead for 4 s (a boost shakes it off sooner) |
+| | Glitter Bomb | Blurs the screens of everyone within 15 m for 3 s |
+| | Lights Out | Everyone ahead drives in the dark for 4 s, with only a headlight |
+| Defence | Bubble | Blocks the next hit of any kind |
+| | Brolly | Blocks the next thing that comes from behind, for 8 s |
+| Catch-up | Magnet Mitt | Pulls you towards the racer ahead for 3 s |
+| | Slingshot | A boost a little faster than Fizz Blast that lasts until you pass the racer ahead |
+
+Computer racers use them too (the rule is `aiItemRule` in `src/powers.js`), head for boxes when
+they have a free slot, and drive a little wobbly when they cannot see.
+
 ## Before a race
 
 0. **Title screen.** The game opens on its name and its drivers; press A, Enter or Start.
 1. **How many players?** Players are only chosen here, at the start. Pick 1 to 4 with the stick or arrows and press Go. With more than one,
    each player takes their controls in turn: Go (A) on a controller, **Space** for the left of the
-   keyboard (WASD, Space hops, Q drifts, E uses a power-up) or **Right Shift** for the right (the
-   arrows, Right Shift hops and drifts, / uses a power-up). Alone, you drive with anything.
+   keyboard (WASD, Space hops, Q drifts, E uses a power-up, F swaps) or **Right Shift** for the right (the
+   arrows, Right Shift hops and drifts, / uses a power-up, . swaps). Alone, you drive with anything.
 2. **Choose your driver.** A panel each, driven by your own controls: left and right pick a driver
    (or your own custom one, with its name, body, skin, eyes and hat rows), Go moves down and readies
    up, Brake goes back. Each driver stands on their own, shows their bio and traits, says something
@@ -136,7 +172,7 @@ Fix one by moving the two parts of the road further apart, not by changing the j
 | `src/tuning.js` | The numbers that decide how the kart feels |
 | `src/kart.js` | Driving rules: speed, steering, hop, drift, boost, walls |
 | `src/racers.js` | Everyone in a race: who they are (build, look, who drives them), grid places, laps |
-| `src/powers.js` | Power-ups: names, how long they last, where the cubes are |
+| `src/powers.js` | Power-ups: what each does, the odds by place, where the boxes are, things on the road, when computer racers use them |
 | `src/garage.js` | The parts, the eight stats and how they change the driving |
 | `src/character.js` | Your driver's look and the kart's paint: the choices, the name rules, saving and sending |
 | `src/racer.js` | 3D models: vehicles with their wheels, engines and gliders, paint, and the driver |
@@ -172,5 +208,4 @@ Add `--preview out.png` to either script to render a picture of what it made.
 ## Ideas for later
 
 - Coins
-- Power-ups that affect other racers
 - Sound and music

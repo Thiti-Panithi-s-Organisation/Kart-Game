@@ -4,7 +4,7 @@
 
 import { createKart } from './kart.js';
 
-export const IDLE = { steer: 0, go: 0, brake: 0, hop: false, drift: false, use: false };
+export const IDLE = { steer: 0, go: 0, brake: 0, hop: false, drift: false, use: false, swap: false };
 const GRID_SIDE = 3.5; // metres either side of the middle of the road
 const GRID_ROW = 7; // metres between rows
 
