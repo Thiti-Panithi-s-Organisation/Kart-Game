@@ -89,15 +89,17 @@ scenery thins out sooner; press G for Low graphics on a slower computer.
 ## Maps
 
 - **Lollipop Loop** and **The Long Way Home**: shorter tracks with ramps, kickers and curved jumps.
-- **Sky Canyon Rally** (10.3 km, one lap): a winding canyon anchors the map. At the first crossing
+- **Sky Canyon Rally** (10.5 km, one lap): a winding canyon anchors the map. At the first crossing
   the road splits three ways: the jump (88 m, glide or fall in), a narrow bridge round to the left
   with boost pads to weave for, or a dirt mineshaft that dives under Mine Mesa, runs along the canyon
   floor through the stream and climbs out (quicker with good off-road tyres, slow on slicks). You
   cross back on an arch bridge. Then come the Sky Ramp, a 40 m climb into the clouds with a launch
   through a rainbow, a big rolling hill, two rivers, rock arches, and the Boost Run: 1 km dead
   straight, carpeted with boost pads, over a mega ramp and into a hairpin on the canyon's edge. Then
-  the road spirals up Mine Mesa, crosses the top and launches off the edge, and comes home over a
-  wavy road with curved jumps and one more hill. Cyan arrow pads boost you.
+  the road swings south to Lookout Mesa, spirals up it, crosses the top and launches off the edge,
+  crosses a river and comes home over a wavy road with curved jumps and one more hill. Lookout Mesa
+  sits well away from the canyon crossing, so nobody can glide off it back to the start. Cyan arrow
+  pads boost you.
 
 A map in `src/maps.js` can have `ramps` (kicker, ramp, mega, curve, whoops, cliff, sky, canyon),
 `loops`, `pads`, `strips` (a carpet of pads from one spot to another), `canyons` (winding shapes; `water: true` makes a river), `bridges` and `arches`.
@@ -106,6 +108,11 @@ and `heights` to dive underground: deep enough and it becomes a tunnel). `mounta
 rounded hills with `hill: true`, and `heights` lifts the main road: `'ground'` rides over the hills,
 `'gap'` ends the road at an edge to jump.
 A canyon jump sizes its gap to where the road crosses the canyon.
+
+Air-jump shortcuts are allowed, but not ones that skip a big part of a map. After changing a map,
+run `node tools/skips.mjs` (from `MarioKart/`). It launches the real kart physics off every spot on
+every built-in map, in every direction, and lists any flight that skips more than 300 m of road.
+Fix one by moving the two parts of the road further apart, not by changing the jump.
 
 ## Where things are
 
@@ -131,6 +138,7 @@ A canyon jump sizes its gap to where the road crosses the canyon.
 | `art/` | The Blender scripts that make `assets/`, and preview pictures |
 | `src/main.js` | Game loop, laps, on-screen text |
 | `src/minimap.js` | The minimap: the whole track from above, with a marker for every racer |
+| `tools/skips.mjs` | Finds glides that skip too much of a map: `node tools/skips.mjs [mapId]` |
 | `src/dummies.js` | Stand-in racers for trying the minimap: open the game with `?dummies=3` |
 
 ## Remaking the 3D models

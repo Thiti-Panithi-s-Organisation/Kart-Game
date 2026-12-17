@@ -76,7 +76,7 @@ export const BUILT_IN = [
   {
     // One great winding canyon anchors the map. The road jumps it once, swings along its north side
     // to a teardrop hairpin, plunges back over it on a bridge, wraps round its east tip, and comes
-    // home off the Sky Ramp, a dash to the canyon's lip with a hairpin on the edge, and a wavy road with curving jumps.
+    // home off the Sky Ramp, a dash to the canyon's lip with a hairpin on the edge, Lookout Mesa, and a wavy road with curving jumps.
     id: 'skyway',
     name: 'Sky Canyon Rally',
     biome: 'canyon',
@@ -104,10 +104,11 @@ export const BUILT_IN = [
       [1195, -609], [1091, -439], [987, -268], [883, -97], [779, 74], [675, 245],
       [545, 458], // ...into the Boost Run: 1 km of pads, dead straight into the middle...
       [505, 525], [460, 572], [415, 568], [392, 520], // ...hairpin on the canyon's lip...
-      [340, 448], [250, 425], [160, 428], [98, 428], // ...west over the river...
-      [68, 433], [48, 452], [36, 482], [-5, 516], [-60, 526], [-110, 507], [-143, 468], [-151, 420], [-143, 390], // ...up round Mine Mesa...
-      [-120, 375], [-95, 365], [-70, 341], // ...over the top and off the edge...
-      [-40, 312], [0, 270], [20, 190], [10, 80], // ...down to the plain...
+      [380, 440], [420, 360], [430, 300], [400, 280], // ...south, away from the canyon crossing...
+      [368, 283], [348, 302], [336, 332], [295, 366], [240, 376], [190, 357], [157, 318], [149, 270], [157, 240], // ...up round Lookout Mesa...
+      [180, 225], [205, 215], [230, 191], // ...over the top and off the edge...
+      [260, 162], [300, 120], [320, 40], [310, -70], // ...down to the plain...
+      [290, -170], [180, -200], [60, -150], // ...west over the river...
       [-40, -105], [-240, -165], // ...and the waves
       [-430, -110], [-600, -60], [-720, -40],
     ],
@@ -126,21 +127,24 @@ export const BUILT_IN = [
         heights: [[-220, 387, 0], [-88, 570, -44.9], [-9, 673, -44.9], [122, 849, 0]],
       },
     ],
-    // Mine Mesa: the mine runs under it, and late in the lap the road spirals up its side, crosses
-    // the top and launches off the far edge.
+    // Mine Mesa: the mine runs under it. Lookout Mesa: late in the lap the road spirals up its side,
+    // crosses the top and launches off the far edge.
     mountains: [
       { x: -60, z: 420, height: 32, top: 80, foot: 120, bulge: [[188, 40]] },
+      // Lookout Mesa, the one the road climbs. It sits well away from the canyon crossing: from its top
+      // you could otherwise glide back down onto the start of the lap (see tools/skips.mjs).
+      { x: 240, z: 270, height: 32, top: 80, foot: 120, bulge: [[188, 40]] },
       // Two rolling hills the road rides straight over: a big one on the way south, a small one near home.
       { x: 1765, z: -120, height: 16, top: 12, foot: 150, hill: true },
       { x: -575, z: -75, height: 8, top: 8, foot: 115, hill: true },
     ],
     heights: [
-      [68, 433, 0], [-151, 420, 25], [-110, 370, 32], [-72, 343, 32.5, 'gap'], [10, 250, 0],
+      [368, 283, 0], [149, 270, 25], [190, 220, 32], [228, 193, 32.5, 'gap'], [310, 100, 0],
       [1698, 120, 0, 'ground'], [1700, -470, 0], [-430, -110, 0, 'ground'], [-720, -40, 0],
     ],
     loops: [{ near: [-680, 160] }, { near: [857, 1000] }],
     strips: [{ from: [1138, -516], to: [618, 338] }],
-    bridges: [{ near: [857, 600] }, { near: [98, 428] }, { near: [1700, 245] }],
+    bridges: [{ near: [857, 600] }, { near: [90, -162] }, { near: [1700, 245] }],
     arches: [{ near: [230, 905] }, { near: [690, 220] }, { near: [-420, 330] }],
     // The canyon jump, the Sky Ramp, a mega ramp and jumps that curve with the road.
     ramps: [
