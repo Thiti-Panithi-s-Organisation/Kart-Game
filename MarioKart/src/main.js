@@ -10,8 +10,10 @@ import { tuneFor } from './garage.js';
 import { lapsFor } from './maps.js';
 import { POWERS, createCubes, stepCubes, pickUp, drawIcon } from './powers.js';
 import { createRacer, lineUp, IDLE } from './racers.js';
+import { GRID_SIZE, makeComputerRacers, drive, resetDriver } from './ai.js';
 import { createMinimap } from './minimap.js';
 import { createDummies } from './dummies.js';
+import { drawFace } from './face.js';
 import { PLAYER_COLORS, lookOf, nameOf } from './players.js';
 
 const STEP = 1 / 120; // physics always runs at this rate, whatever the screen does
@@ -50,15 +52,18 @@ function startRace(map) {
   // Every race from the menus starts on the normal numbers; slider play lasts one race.
   resetTuning();
   drawSliders();
-  // Everyone on this computer, one screen each. Computer racers and players online join this
-  // list later, each with their own build and look.
+  // Everyone on this computer, one screen each.
   locals = menu.players.list.map((p, seat) => {
     const r = createRacer({ id: `p${seat + 1}`, name: nameOf(p) || `Player ${seat + 1}`, control: 'local', build: p.build, look: lookOf(p), char: p.char });
     r.seat = seat; // which keys and controller drive them, see input.js
     return r;
   });
   player = locals[0];
-  racers = [...locals];
+  // Computer racers fill the grid, each with a roster driver none of the players picked. They start
+  // in front and the players at the back, so there is a pack to chase. Players online will take
+  // places from the computer racers later.
+  const computers = makeComputerRacers(GRID_SIZE - locals.length, locals);
+  racers = [...computers, ...locals];
   scene.setRacers(racers);
   scene.setScreens(locals.length);
   makeHuds();
@@ -76,6 +81,7 @@ function openMenu() {
 function restart() {
   racers.forEach((r, slot) => {
     lineUp(r, track, slot);
+    if (r.ai) resetDriver(r);
     r.fx = {};
     r.snapCamera = true;
   });
@@ -117,6 +123,7 @@ function step(inputs) {
   if (racers.some((r) => !r.finished)) stepCubes(cubes, STEP);
   for (const r of racers) {
     r.lapTime += STEP;
+    if (r.control === 'ai' && !r.finished) drive(r, track, racers, STEP, locals);
     const controls = r.finished ? IDLE : r.control === 'local' ? inputs[r.seat] : r.input;
     const events = stepKart(r.kart, controls, STEP, track, r.T);
     const got = !r.finished && pickUp(cubes, r.kart);
@@ -185,12 +192,46 @@ function drawHud() {
     you: r.control === 'local', color: r.control === 'local' ? PLAYER_COLORS[r.seat] : undefined,
   }))]);
   locals.forEach((r, i) => drawScreenHud(huds[i], r, place.get(r), everyoneDone));
+  drawBoard(place, everyoneDone);
 
   const pad = getPad();
   $('pad').textContent = pad
     ? `Controller ready: ${pad.id.split('(')[0].trim()}`
     : 'Press any controller button to connect';
   $('pad').classList.toggle('on', !!pad);
+}
+
+// Once everyone here has finished: every racer in place order, with their finishing time.
+// Computer racers still out on the track keep their place and finish while it is showing.
+let boardKey = '';
+function drawBoard(place, show) {
+  $('board').hidden = !show;
+  if (!show) { boardKey = ''; return; }
+  const order = [...place.keys()].sort((a, b) => place.get(a) - place.get(b));
+  const key = order.map((r) => `${r.id}:${r.finished}`).join();
+  if (key === boardKey) return;
+  boardKey = key;
+  const winner = order[0].finished;
+  $('boardRows').replaceChildren(...order.map((r, i) => {
+    const row = document.createElement('li');
+    const local = r.control === 'local';
+    if (local) {
+      row.classList.add('you');
+      row.style.setProperty('--player', PLAYER_COLORS[r.seat]);
+    }
+    row.classList.toggle('racing', !r.finished);
+    const pos = Object.assign(document.createElement('span'), { className: 'pos', textContent: ordinal(i + 1) });
+    const face = Object.assign(document.createElement('canvas'), { width: 60, height: 60 });
+    face.style.width = face.style.height = '30px';
+    drawFace(face.getContext('2d'), r.look, 30, 30, 52);
+    const name = document.createElement('span');
+    if (local && locals.length > 1) name.append(Object.assign(document.createElement('span'), { className: 'tag', textContent: `P${r.seat + 1}` }));
+    name.append(r.name);
+    const t = Object.assign(document.createElement('span'), { className: 't' });
+    t.textContent = !r.finished ? 'racing…' : i === 0 ? time(r.finished) : `+${(r.finished - winner).toFixed(2)}`;
+    row.append(pos, face, name, t);
+    return row;
+  }));
 }
 
 function drawScreenHud(h, r, place, everyoneDone) {
@@ -218,9 +259,10 @@ function drawScreenHud(h, r, place, everyoneDone) {
   else if (kart.crash) big = 'Wipeout!';
   else if (!kart.loop && kart.speed < LOOP_SAFE_SPEED && loopAhead(35, kart)) big = 'Faster!';
   else if (canyonAhead(kart)) big = 'Faster!';
+  if (everyoneDone) big = ''; // the leaderboard says it all
   h.big.textContent = big;
-  h.small.textContent = finished
-    ? (everyoneDone ? `${time(finished)}. Press Start or R to race again, or M to change drivers and maps` : `${time(finished)}. Waiting for the others…`)
+  h.small.textContent = everyoneDone ? '' : finished
+    ? `${time(finished)}. Waiting for the others…`
     : kart.crash ? (kart.crash.floor ? 'Into the canyon! Hit the ramp faster, or glide further.' : 'Too slow for the loop!') : '';
 }
 
@@ -341,14 +383,14 @@ function smooth({ kart, before }, mix) {
 }
 
 // For testing: open the game with #debug to reach the karts from the browser console.
-// game.addRacer() puts a standing kart with your build on the grid, to see more than one racer.
+// game.addRacer() puts an extra standing kart with your build on the grid.
 if (location.hash === '#debug') {
   window.game = {
     get kart() { return player.kart; }, get racers() { return racers; }, get player() { return player; },
     get track() { return track; }, restart, scene,
     snap() { for (const r of locals) { r.before = { ...r.kart }; r.snapCamera = true; } },
     addRacer(o = {}) {
-      const r = createRacer({ id: `test-${racers.length}`, name: `Racer ${racers.length + 1}`, control: 'ai', build: player.build, look: player.look, char: player.char, ...o });
+      const r = createRacer({ id: `test-${racers.length}`, name: `Racer ${racers.length + 1}`, control: 'remote', build: player.build, look: player.look, char: player.char, ...o });
       racers.push(r);
       lineUp(r, track, racers.length - 1);
       r.fx = {};
