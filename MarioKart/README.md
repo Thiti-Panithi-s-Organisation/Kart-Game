@@ -86,7 +86,8 @@ a made-up driver with a random look.
 They follow the road (and sometimes take a side route), slow down for tight bends, go flat out
 before loops and canyon jumps, drift through long bends for the boost, back out when stuck, and
 use the power-ups they pick up. One far ahead of every player eases off a little, and one far
-behind stops holding back. How they drive is in `src/ai.js`; `setItemRule(fn)` there swaps in a
+behind stops holding back. When everyone on this computer has finished, a results board lists all 10 racers in order with
+their times; computer racers still out on the track show as racing and fill in as they finish. How they drive is in `src/ai.js`; `setItemRule(fn)` there swaps in a
 different rule for when they use items.
 
 ## Split screen

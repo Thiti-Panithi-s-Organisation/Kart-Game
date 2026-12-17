@@ -13,6 +13,7 @@ import { createRacer, lineUp, IDLE } from './racers.js';
 import { GRID_SIZE, makeComputerRacers, drive, resetDriver } from './ai.js';
 import { createMinimap } from './minimap.js';
 import { createDummies } from './dummies.js';
+import { drawFace } from './face.js';
 import { PLAYER_COLORS, lookOf, nameOf } from './players.js';
 
 const STEP = 1 / 120; // physics always runs at this rate, whatever the screen does
@@ -191,12 +192,46 @@ function drawHud() {
     you: r.control === 'local', color: r.control === 'local' ? PLAYER_COLORS[r.seat] : undefined,
   }))]);
   locals.forEach((r, i) => drawScreenHud(huds[i], r, place.get(r), everyoneDone));
+  drawBoard(place, everyoneDone);
 
   const pad = getPad();
   $('pad').textContent = pad
     ? `Controller ready: ${pad.id.split('(')[0].trim()}`
     : 'Press any controller button to connect';
   $('pad').classList.toggle('on', !!pad);
+}
+
+// Once everyone here has finished: every racer in place order, with their finishing time.
+// Computer racers still out on the track keep their place and finish while it is showing.
+let boardKey = '';
+function drawBoard(place, show) {
+  $('board').hidden = !show;
+  if (!show) { boardKey = ''; return; }
+  const order = [...place.keys()].sort((a, b) => place.get(a) - place.get(b));
+  const key = order.map((r) => `${r.id}:${r.finished}`).join();
+  if (key === boardKey) return;
+  boardKey = key;
+  const winner = order[0].finished;
+  $('boardRows').replaceChildren(...order.map((r, i) => {
+    const row = document.createElement('li');
+    const local = r.control === 'local';
+    if (local) {
+      row.classList.add('you');
+      row.style.setProperty('--player', PLAYER_COLORS[r.seat]);
+    }
+    row.classList.toggle('racing', !r.finished);
+    const pos = Object.assign(document.createElement('span'), { className: 'pos', textContent: ordinal(i + 1) });
+    const face = Object.assign(document.createElement('canvas'), { width: 60, height: 60 });
+    face.style.width = face.style.height = '30px';
+    drawFace(face.getContext('2d'), r.look, 30, 30, 52);
+    const name = document.createElement('span');
+    if (local && locals.length > 1) name.append(Object.assign(document.createElement('span'), { className: 'tag', textContent: `P${r.seat + 1}` }));
+    name.append(r.name);
+    const t = Object.assign(document.createElement('span'), { className: 't' });
+    t.textContent = !r.finished ? 'racing…' : i === 0 ? time(r.finished) : `+${(r.finished - winner).toFixed(2)}`;
+    row.append(pos, face, name, t);
+    return row;
+  }));
 }
 
 function drawScreenHud(h, r, place, everyoneDone) {
@@ -224,9 +259,10 @@ function drawScreenHud(h, r, place, everyoneDone) {
   else if (kart.crash) big = 'Wipeout!';
   else if (!kart.loop && kart.speed < LOOP_SAFE_SPEED && loopAhead(35, kart)) big = 'Faster!';
   else if (canyonAhead(kart)) big = 'Faster!';
+  if (everyoneDone) big = ''; // the leaderboard says it all
   h.big.textContent = big;
-  h.small.textContent = finished
-    ? (everyoneDone ? `${time(finished)}. Press Start or R to race again, or M to change drivers and maps` : `${time(finished)}. Waiting for the others…`)
+  h.small.textContent = everyoneDone ? '' : finished
+    ? `${time(finished)}. Waiting for the others…`
     : kart.crash ? (kart.crash.floor ? 'Into the canyon! Hit the ramp faster, or glide further.' : 'Too slow for the loop!') : '';
 }
 

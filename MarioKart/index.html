@@ -52,6 +52,18 @@
   body.split #help { display: none !important; }
   #help { bottom: 20px; left: 24px; font-size: 14px; line-height: 1.6; max-width: calc(100% - 240px); }
   #pad.on { color: #c8f7a6; }
+  /* The leaderboard once everyone here has finished: all racers, best first. */
+  #board { top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 1; width: min(460px, 92vw); padding: 14px 16px 12px; border-radius: 18px; background: #2d2a3ae6; text-shadow: none; }
+  #board h2 { margin: 0 0 8px; font-size: 24px; text-align: center; }
+  #board ol { margin: 0; padding: 0; list-style: none; }
+  #board li { display: grid; grid-template-columns: 38px 30px 1fr auto; align-items: center; gap: 8px; padding: 3px 8px; border-radius: 10px; font-size: 16px; }
+  #board li.you { background: color-mix(in srgb, var(--player) 45%, transparent); box-shadow: inset 0 0 0 2px var(--player); }
+  #board li.racing { color: #c9c3d6; }
+  #board .pos { text-align: right; }
+  #board .t { font-variant-numeric: tabular-nums; }
+  #board .tag { padding: 0 6px; margin-right: 6px; border-radius: 6px; background: var(--player); font-size: 12px; }
+  #board .hint { margin: 10px 0 0; font-size: 13px; color: #c9c3d6; text-align: center; }
+  body.players-3 #board, body.players-4 #board { transform: translate(-50%, -50%) scale(.85); }
   #buttons { position: fixed; top: 20px; right: 24px; display: flex; gap: 8px; }
   button { font: inherit; font-size: 14px; color: #fff; background: #2d2a3acc; border: 0; border-radius: 10px; padding: 9px 13px; cursor: pointer; }
   button:hover { background: #2d2a3a; }
@@ -175,6 +187,11 @@
 </template>
 <div id="screens"></div>
 <canvas class="hud" id="minimap" aria-label="Minimap"></canvas>
+<div class="hud" id="board" hidden>
+  <h2>Results</h2>
+  <ol id="boardRows"></ol>
+  <p class="hint">Press Start or R to race again, or M to change drivers and maps</p>
+</div>
 <div class="hud" id="help">
   <div id="pad"></div>
   <div>Controller: stick steers, bottom button or right trigger = go, right button = brake, shoulder button = hop and drift, left or top button = use power-up</div>
