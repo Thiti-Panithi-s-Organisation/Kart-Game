@@ -3,7 +3,6 @@
 // No graphics code in here, so the same rules can drive computer karts later.
 
 import { ROAD, WALL, LOOP_RADIUS, LOOP_SIDE, PAD, TUNNEL_HEIGHT } from './track.js';
-import { POWERS } from './powers.js';
 
 const GRAVITY = 32;
 const MOON_GRAVITY = 9;
@@ -59,8 +58,13 @@ export function createKart(track) {
     hopHeld: false,
     airJumps: 0, // jumps left before touching the ground again
     useHeld: false,
-    item: null, // the power-up being carried
-    active: { fizz: 0, moon: 0, bubble: 0, paws: 0, nap: 0 }, // seconds left of each
+    items: [], // the power-ups being carried, front first: [{ id, uses }] (powers.js)
+    active: {}, // seconds left of each power or hit on this kart, by name (powers.js)
+    surge: 0, // seconds left of a power-up boost
+    surgePower: 1, // its top speed multiplier
+    pull: null, // the racer a Magnet Mitt or Slingshot is chasing
+    spinLook: 0, // how far round a spin-out has turned the kart, only for looks
+    hitFx: null, // what last hit it, for effects (cleared by the game each step)
     onGrass: false,
     onDirt: false,
     branch: -1, // which side route the kart is on, -1 for the main road
@@ -77,7 +81,8 @@ export function driftTier(kart) {
 
 // input: { steer: -1..1, go: 0..1, brake: 0..1, hop: true/false, drift: true/false, use: true/false }
 // Returns what happened, for effects: { boosted, bump, used, landed, wiped, respawned }
-export function stepKart(kart, input, dt, track, T) {
+export function stepKart(kart, inputGiven, dt, track, T) {
+  let input = inputGiven;
   const events = { boosted: 0, bump: 0, used: null, landed: false, wiped: false, respawned: false, pad: false, airJump: false };
   const { grounded } = kart;
   let jump = 0;
@@ -85,16 +90,35 @@ export function stepKart(kart, input, dt, track, T) {
   kart.steer += (input.steer - kart.steer) * ease(18, dt);
 
   // --- Power-ups ---
+  // What each one does is in powers.js; here the kart lets go of it, and Moon Hop jumps.
   const { active } = kart;
-  for (const id in active) active[id] = Math.max(0, active[id] - dt);
-  if (input.use && !kart.useHeld && kart.item && !kart.loop && !kart.crash) {
-    events.used = kart.item;
-    active[kart.item] = POWERS[kart.item].seconds;
-    if (kart.item === 'fizz') kart.boost = Math.max(kart.boost, POWERS.fizz.seconds);
-    if (kart.item === 'moon') jump = MOON_JUMP;
-    kart.item = null;
+  const surging = kart.surge > 0;
+  for (const id in active) {
+    // A boost shakes frosting off faster.
+    const fade = id === 'frosting' && (surging || kart.boost > 0) ? 3 : 1;
+    active[id] = Math.max(0, active[id] - dt * fade);
+  }
+  const spinning = active.spin > 0;
+  if (spinning) {
+    // Spun out: no control until it has gone all the way round.
+    kart.spinLook += (Math.PI * 2 * dt) / 0.9;
+    input = { ...input, steer: 0, go: 0, brake: 0, hop: false, drift: false, use: false };
+    kart.speed *= Math.exp(-3 * dt);
+  } else if (kart.spinLook) kart.spinLook = 0;
+  if (active.slip > 0) {
+    // On soap: the wheels wander whatever you do.
+    input = { ...input, steer: clamp(input.steer * 0.4 + Math.sin(active.slip * 11) * 0.9, -1, 1), drift: false };
+  }
+  if (input.use && !kart.useHeld && kart.items.length && !kart.loop && !kart.crash && !spinning) {
+    const item = kart.items[0];
+    events.used = item.id;
+    item.uses -= 1;
+    if (item.uses <= 0) kart.items.shift();
+    if (item.id === 'moon') jump = MOON_JUMP;
   }
   kart.useHeld = input.use;
+  if (input.swap && !kart.swapHeld && kart.items.length === 2) kart.items.reverse();
+  kart.swapHeld = input.swap;
 
   if (kart.crash) {
     stepCrash(kart, dt, track, events);
@@ -130,21 +154,27 @@ export function stepKart(kart, input, dt, track, T) {
   }
 
   const into = kart.steer * kart.driftDir; // 1 = steering into the drift
-  if (kart.driftDir && !kart.onGrass) kart.charge += dt * (T.driftCharge ?? 1) * (0.8 + 0.5 * Math.max(0, into));
+  if (kart.driftDir && !kart.onGrass) kart.charge += dt * (T.driftCharge ?? 1) * (active.sauce > 0 ? 2 : 1) * (0.8 + 0.5 * Math.max(0, into));
 
   // --- Speed ---
-  const boosting = kart.boost > 0;
+  const boosting = kart.boost > 0 || kart.surge > 0;
+  const power = Math.max(kart.boost > 0 ? T.boostPower : 1, kart.surge > 0 ? kart.surgePower : 1);
   kart.boost = Math.max(0, kart.boost - dt);
+  kart.surge = Math.max(0, kart.surge - dt);
   let max = T.topSpeed;
-  if (boosting) max *= T.boostPower;
+  if (boosting) max *= power;
   else if (kart.gliding) max *= T.airSpeed ?? 1;
   else {
     if (kart.onGrass) max *= T.grassSpeed;
     // Dirt roads are half as slow as grass, and off-road tyres hardly notice them.
     else if (kart.onDirt) max *= 0.55 + 0.45 * T.grassSpeed;
     // Hard normal turns cost a little speed. Drifting does not, so it is worth learning.
-    if (!kart.driftDir && !active.paws) max *= 1 - 0.12 * (T.cornerLoss ?? 1) * Math.abs(kart.steer);
+    if (!kart.driftDir) max *= 1 - 0.12 * (T.cornerLoss ?? 1) * Math.abs(kart.steer);
   }
+
+  // Stuck in a gumdrop, or lifted by a balloon.
+  if (active.sticky > 0) max *= 0.5;
+  if (active.lift > 0) max *= 0.6;
 
   if (kart.gliding && !boosting) {
     // Most wings just keep your speed, and some add to it. Brake dives instead, see below.
@@ -153,9 +183,9 @@ export function stepKart(kart, input, dt, track, T) {
     if (kart.speed > 0) kart.speed -= 42 * (T.brake ?? 1) * input.brake * dt;
     else kart.speed = Math.max(-T.topSpeed * 0.3, kart.speed - 16 * input.brake * dt);
   } else if (boosting || input.go > 0.1) {
-    const power = boosting ? T.accel * 3 : T.accel * input.go;
+    const push = boosting ? T.accel * 3 : T.accel * input.go;
     if (kart.speed < max) {
-      kart.speed = Math.min(max, kart.speed + power * (1 - 0.85 * Math.max(0, kart.speed) / max) * dt);
+      kart.speed = Math.min(max, kart.speed + push * (1 - 0.85 * Math.max(0, kart.speed) / max) * dt);
     }
   } else {
     kart.speed *= Math.exp(-0.9 * dt);
@@ -173,11 +203,10 @@ export function stepKart(kart, input, dt, track, T) {
     const calm = 1 - 0.12 * clamp(kart.speed / T.topSpeed, 0, 1);
     turnRate = kart.steer * T.turn * bite * calm;
   }
-  if (active.paws) turnRate *= 1.45;
   if (!grounded) turnRate *= kart.gliding ? 0.8 * (T.airTurn ?? 1) : 0.6;
   kart.heading -= turnRate * dt;
 
-  const slideTarget = active.paws ? 0 : -turnRate * kart.speed * (kart.driftDir ? T.driftSlide : 0.008);
+  const slideTarget = -turnRate * kart.speed * (kart.driftDir ? T.driftSlide : 0.008);
   const grip = T.grip ?? 16;
   kart.slide += (slideTarget - kart.slide) * ease(kart.driftDir ? grip * 0.45 : grip, dt);
 
@@ -245,14 +274,13 @@ export function stepKart(kart, input, dt, track, T) {
       vx -= nx * hit * 1.4;
       vz -= nz * hit * 1.4;
       const keep = 1 - Math.min(0.4, hit / T.topSpeed * 0.5);
-      // A bubble glides along the wall at full speed.
-      if (!active.bubble) kart.speed = (vx * fx + vz * fz) * keep;
+      kart.speed = (vx * fx + vz * fz) * keep;
       kart.slide = -vx * fz + vz * fx;
       const along = Math.sign(fx * near.tx + fz * near.tz) || 1;
       const wanted = Math.atan2(near.tx * along, near.tz * along);
       const off = Math.atan2(Math.sin(wanted - kart.heading), Math.cos(wanted - kart.heading));
-      kart.heading += off * ease(active.bubble ? 14 : 6, dt);
-      if (hit > 3 && !active.bubble) {
+      kart.heading += off * ease(6, dt);
+      if (hit > 3) {
         events.bump = hit;
         endDrift(kart);
       }
@@ -328,7 +356,7 @@ export function stepKart(kart, input, dt, track, T) {
       kart.crash = {
         vx, vz, vy: kart.vy, loop: r ? r.at : near.at, floor: ground + 0.6, back: 150, speed: T.topSpeed, landed: 0,
       };
-      Object.assign(kart, { gliding: false, boost: 0 });
+      Object.assign(kart, { gliding: false, boost: 0, surge: 0 });
       endDrift(kart);
       return events;
     }
@@ -349,8 +377,8 @@ export function stepKart(kart, input, dt, track, T) {
     : kart.gliding ? clamp(kart.vy * 0.035, -0.4, 0.4) : 0;
   kart.pitch += (pitchTarget - kart.pitch) * ease(10, dt);
 
-  kart.onGrass = near.dist > near.road + 0.5 && kart.grounded && !active.bubble;
-  kart.onDirt = near.surface === 'dirt' && kart.grounded && !active.bubble;
+  kart.onGrass = near.dist > near.road + 0.5 && kart.grounded;
+  kart.onDirt = near.surface === 'dirt' && kart.grounded;
 
   // Boost pads
   if (kart.grounded) {
@@ -377,9 +405,11 @@ export function stepKart(kart, input, dt, track, T) {
 // Going round: speed holds the wheels on, and steering moves you from side to side.
 function stepLoop(kart, input, dt, track, T) {
   const { loop } = kart;
-  const boosting = kart.boost > 0;
+  const boosting = kart.boost > 0 || kart.surge > 0;
+  const power = Math.max(kart.boost > 0 ? T.boostPower : 1, kart.surge > 0 ? kart.surgePower : 1);
   kart.boost = Math.max(0, kart.boost - dt);
-  const max = T.topSpeed * (boosting ? T.boostPower : 1);
+  kart.surge = Math.max(0, kart.surge - dt);
+  const max = T.topSpeed * (boosting ? power : 1);
   if (kart.speed > max) kart.speed += (max - kart.speed) * ease(2.5, dt);
   else if (boosting || input.go > 0.1) kart.speed += LOOP_PUSH * (boosting ? 3 : input.go) * dt;
   if (!boosting) kart.speed -= 20 * input.brake * dt;
@@ -405,6 +435,7 @@ function stepLoop(kart, input, dt, track, T) {
     kart.loop = null;
     kart.grounded = false;
     kart.boost = 0;
+    kart.surge = 0;
     return;
   }
 
@@ -490,7 +521,7 @@ function offCourse(kart, near, vx, vz, ground, track, T) {
   };
   kart.y = ground;
   kart.offAt = null;
-  Object.assign(kart, { gliding: false, boost: 0 });
+  Object.assign(kart, { gliding: false, boost: 0, surge: 0 });
   endDrift(kart);
 }
 

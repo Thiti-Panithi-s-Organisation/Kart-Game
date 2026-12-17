@@ -79,23 +79,25 @@ function newBrain() {
     lastTravel: 0,
     route: new Map(), // branch index -> taking it this time round
     holding: 0, // seconds an item has been held
-    input: { steer: 0, go: 0, brake: 0, hop: false, drift: false, use: false },
+    seek: null, // a lane to aim for instead, for a mystery box
+    input: { steer: 0, go: 0, brake: 0, hop: false, drift: false, use: false, swap: false },
   };
 }
 
 // --- Items ---
 // When a computer racer uses what it holds. The booster update replaces this with its own rule,
 // which can look at everyone in the race (to aim sabotage, say): setItemRule(fn).
-// fn(racer, racers, track) returns true to press use on this decision.
+// fn(racer, racers, track) returns true to press use on this decision. powers.js sets it.
 let itemRule = defaultItemRule;
 export function setItemRule(fn) { itemRule = fn || defaultItemRule; }
 
 function defaultItemRule(racer, racers, track) {
   const { kart, ai } = racer;
-  if (!kart.item || kart.loop || kart.crash || !kart.grounded) return false;
+  const item = kart.items[0]?.id;
+  if (!item || kart.loop || kart.crash || !kart.grounded) return false;
   if (ai.holding < 1.5) return false; // a moment's thought first
   // Jumps and boosts are wasted just before a loop; anything else, any time.
-  if (['fizz', 'moon'].includes(kart.item) && nearLoop(track, kart, 90)) return false;
+  if (['fizz', 'moon'].includes(item) && nearLoop(track, kart, 90)) return false;
   return true;
 }
 
@@ -162,7 +164,7 @@ export function drive(racer, track, racers, dt, players = []) {
   const { kart, ai, T } = racer;
   const input = ai.input;
   racer.input = input;
-  if (kart.item) ai.holding += dt; else ai.holding = 0;
+  if (kart.items.length) ai.holding += dt; else ai.holding = 0;
   ai.think -= dt;
   if (ai.think > 0) return;
   ai.think += THINK;
@@ -192,7 +194,8 @@ export function drive(racer, track, racers, dt, players = []) {
   ai.laneDrift = clamp(ai.laneDrift, -1, 1);
   ai.lane = clamp(ai.lane + ai.laneDrift * THINK, -LANE, LANE);
   const width = route.open ? Math.min(LANE, (route.path.road ?? 8) - 3) : LANE;
-  const lane = clamp(ai.lane, -width, width);
+  // Heading for a mystery box (powers.js aiSeekBox sets seek) beats wandering.
+  const lane = !route.open && ai.seek != null ? clamp(ai.seek, -6, 6) : clamp(ai.lane, -width, width);
 
   // Aim at a spot on the road a little ahead.
   const ahead = LOOK_AHEAD + Math.max(0, kart.speed) * 0.35;
@@ -202,6 +205,9 @@ export function drive(racer, track, racers, dt, players = []) {
   const want = Math.atan2(tx - kart.x, tz - kart.z);
   const off = wrapAngle(want - kart.heading); // + means the spot is to the left
   let steer = clamp(-off * 2.6, -1, 1);
+  // Frosted, glittered or in the dark: a computer racer cannot see well either, and wobbles.
+  const blind = Math.max(kart.active.frosting || 0, kart.active.glitter || 0, kart.active.dark || 0);
+  if (blind > 0) steer = clamp(steer + Math.sin(ai.lane * 7 + kart.travel * 0.15) * 0.55, -1, 1);
 
   // Speed: as fast as the bends ahead allow, flat out before loops and canyon jumps.
   const flatOut = !route.open && (nearLoop(track, kart, LOOP_RUN_UP) || nearCanyon(track, kart, CANYON_RUN_UP));

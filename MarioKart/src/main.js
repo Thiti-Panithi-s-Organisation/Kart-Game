@@ -8,9 +8,9 @@ import { createScene, layout } from './scene.js';
 import { createMenu } from './menu.js';
 import { tuneFor } from './garage.js';
 import { lapsFor } from './maps.js';
-import { POWERS, createCubes, stepCubes, pickUp, drawIcon } from './powers.js';
+import { POWERS, createCubes, stepCubes, pickUp, drawIcon, bandFor, useItem, stepThings, aiItemRule, aiSeekBox } from './powers.js';
 import { createRacer, lineUp, IDLE } from './racers.js';
-import { GRID_SIZE, makeComputerRacers, drive, resetDriver } from './ai.js';
+import { GRID_SIZE, makeComputerRacers, drive, resetDriver, setItemRule } from './ai.js';
 import { createMinimap } from './minimap.js';
 import { createDummies } from './dummies.js';
 import { drawFace } from './face.js';
@@ -27,10 +27,14 @@ const menu = createMenu(startRace);
 const minimap = createMinimap($('minimap'));
 const dummies = createDummies();
 // A fresh picture each time, so every player's screen can show the same power-up at once.
+// The powers that work on you, shown with their seconds left under the slots.
+const SHOWN_ACTIVE = ['sauce', 'moon', 'bubble', 'brolly', 'magnet', 'sling'];
 const icons = Object.fromEntries(Object.keys(POWERS).map((id) => [id, () => drawIcon(id)]));
 
 let track;
 let cubes;
+let things = []; // what racers have thrown or dropped on the road (powers.js)
+let race = null; // { racers, places, things, track }: what the power-ups need to know, each step
 let laps;
 let bestKey; // each map keeps its own record
 let best;
@@ -43,6 +47,7 @@ let clock; // below zero while counting down
 function startRace(map) {
   track = createTrack(map);
   cubes = createCubes(track);
+  things = [];
   laps = lapsFor(track.length);
   bestKey = `kart-best-${map.id}`;
   // The first map's record was saved under another name before there were more maps.
@@ -86,6 +91,7 @@ function restart() {
     r.snapCamera = true;
   });
   for (const c of cubes) c.wait = 0;
+  things.length = 0;
   clock = -COUNTDOWN;
   dummies.reset();
 }
@@ -102,7 +108,7 @@ function makeHuds() {
     const who = part('who');
     who.textContent = locals.length > 1 ? `P${i + 1} ${r.name}` : '';
     who.style.background = PLAYER_COLORS[i];
-    return Object.fromEntries(['lap', 'time', 'best', 'place', 'speed', 'slot', 'itemName', 'itemDoes', 'active', 'big', 'small']
+    return Object.fromEntries(['lap', 'time', 'best', 'place', 'speed', 'slot', 'slot2', 'uses', 'itemName', 'itemDoes', 'active', 'big', 'small', 'frosting', 'glitter', 'dark']
       .map((name) => [name, part(name)]).concat([['el', el]]));
   });
   $('screens').replaceChildren(...huds.map((h) => h.el));
@@ -113,25 +119,37 @@ function makeHuds() {
 function step(inputs) {
   for (const r of racers) r.before = { ...r.kart };
   const wasCounting = clock < 0;
-  // Clock Nap stops the race clock. ASSUMPTION: a nap by any player on this computer stops it for
-  // everyone (one clock is shared), so no seat has a power the others lack.
-  if (clock < 0 || !locals.some((r) => r.kart.active.nap)) clock += STEP;
+  clock += STEP;
   if (clock < 0) return;
   if (wasCounting) clock = 0;
 
   dummies.step(STEP);
   if (racers.some((r) => !r.finished)) stepCubes(cubes, STEP);
+  race = { racers, places: places(), things, track };
   for (const r of racers) {
     r.lapTime += STEP;
-    if (r.control === 'ai' && !r.finished) drive(r, track, racers, STEP, locals);
+    if (r.control === 'ai' && !r.finished) {
+      aiSeekBox(r, cubes, track);
+      drive(r, track, racers, STEP, locals);
+    }
     const controls = r.finished ? IDLE : r.control === 'local' ? inputs[r.seat] : r.input;
     const events = stepKart(r.kart, controls, STEP, track, r.T);
-    const got = !r.finished && pickUp(cubes, r.kart);
+    if (events.used) useItem(r, events.used, race);
+    const got = !r.finished && pickUp(cubes, r.kart, bandFor(race.places.get(r), racers.length));
     if (events.respawned) r.before = { ...r.kart }; // jump there, do not slide there
     feel(r, events, got);
     countLap(r);
   }
+  stepThings(race, STEP);
+  for (const r of racers) {
+    r.fx.hit ||= r.kart.hitFx;
+    if (r.kart.hitFx && r.control === 'local') rumble(r.kart.hitFx === 'blocked' ? 0.4 : 0.9, r.kart.hitFx === 'blocked' ? 120 : 350, r.seat);
+    r.kart.hitFx = null;
+  }
 }
+
+// Computer racers decide when to use their power-ups with the race in view (who is ahead, and where).
+setItemRule((r, all, t) => aiItemRule(r, all, t, race?.places));
 
 // What happened to a racer since the last frame, for effects; and rumble, for players here.
 function feel(r, events, got) {
@@ -240,17 +258,26 @@ function drawScreenHud(h, r, place, everyoneDone) {
   h.lap.textContent = `Lap ${lap}/${laps}`;
   h.time.textContent = time(finished || Math.max(0, clock));
   h.best.textContent = best ? `Best lap ${time(best)}` : '';
-  h.time.classList.toggle('napping', kart.active.nap > 0);
   h.place.textContent = racers.length > 1 ? ordinal(place) : '';
 
-  if (h.slot.dataset.item !== (kart.item || '')) {
-    h.slot.dataset.item = kart.item || '';
-    h.slot.replaceChildren(...(kart.item ? [icons[kart.item]()] : []));
-    h.itemName.textContent = kart.item ? POWERS[kart.item].name : '';
-    h.itemDoes.textContent = kart.item ? POWERS[kart.item].does : '';
+  // Two slots: the big one is used next, the small one moves up after it (or swap them round).
+  const [front, back] = kart.items;
+  const key = kart.items.map((it) => `${it.id}${it.uses}`).join();
+  if (h.slot.dataset.items !== key) {
+    h.slot.dataset.items = key;
+    h.slot.replaceChildren(...(front ? [icons[front.id]()] : []));
+    h.slot2.replaceChildren(...(back ? [icons[back.id]()] : []));
+    h.uses.textContent = front && front.uses > 1 ? `×${front.uses}` : '';
+    h.itemName.textContent = front ? POWERS[front.id].name : '';
+    h.itemDoes.textContent = front ? POWERS[front.id].does : '';
   }
-  h.active.textContent = Object.keys(POWERS).filter((id) => kart.active[id] > 0)
+  h.active.textContent = SHOWN_ACTIVE.filter((id) => kart.active[id] > 0)
     .map((id) => `${POWERS[id].name} ${Math.ceil(kart.active[id])}`).join('   ');
+  // Hit by something you can only see: frosting on the screen, a blur of glitter, or the dark.
+  for (const id of ['frosting', 'glitter', 'dark']) {
+    const left = kart.active[id] || 0;
+    h[id].style.opacity = String(Math.min(1, left / 0.6));
+  }
 
   let big = '';
   if (clock < 0) big = String(Math.ceil(-clock));
@@ -358,14 +385,14 @@ function frame(now) {
     const { kart } = r;
     return {
       id: r.id, view: smooth(r, mix), T: r.T, fx: r.fx,
-      boosting: kart.boost > 0, drifting: kart.driftDir !== 0, tier: driftTier(kart), active: kart.active,
+      boosting: kart.boost > 0 || kart.surge > 0, spin: kart.spinLook, drifting: kart.driftDir !== 0, tier: driftTier(kart), active: kart.active,
       grounded: kart.grounded, gliding: kart.gliding, looping: !!kart.loop,
       crashing: !!kart.crash, wrecked: !!kart.crash?.landed,
       onGrass: kart.onGrass || kart.onDirt, branch: kart.branch, finished: !!r.finished,
     };
   });
   const follow = locals.map((r) => ({ id: r.id, snapCamera: r.snapCamera }));
-  scene.render(dt, shown, follow);
+  scene.render(dt, shown, follow, things);
   for (const r of racers) {
     r.snapCamera = false;
     r.fx = {};

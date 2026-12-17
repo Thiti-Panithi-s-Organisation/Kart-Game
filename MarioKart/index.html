@@ -44,11 +44,27 @@
   .item { top: 66px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; }
   body.split .item { top: 14px; }
   .slot { width: 4.2em; height: 4.2em; border: 4px solid #fff6e6; border-radius: 16px; background: #2d2a3a80; overflow: hidden; flex: none; }
-  .slot canvas { width: 100%; height: 100%; }
+  .slot canvas, .slot2 canvas { width: 100%; height: 100%; }
+  .item .uses { margin-left: -12px; align-self: flex-end; font-size: 1.1em; }
+  /* The second slot: smaller, beside the first. Its power moves up when the first is used. */
+  .slot2 { width: 2.6em; height: 2.6em; align-self: flex-end; border: 3px solid #fff6e6aa; border-radius: 11px; background: #2d2a3a80; overflow: hidden; flex: none; }
+  /* Hit by a sight-only power: covers this player's screen for a few seconds. */
+  .screen .blind { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .15s; }
+  .screen .frosting { background:
+    radial-gradient(circle at 22% 30%, #ffd1e4 0 9%, #f49ac1 10% 13%, transparent 14%),
+    radial-gradient(circle at 70% 22%, #fff3e0 0 7%, #f6b6cf 8% 10%, transparent 11%),
+    radial-gradient(circle at 58% 62%, #ffd1e4 0 12%, #f49ac1 13% 16%, transparent 17%),
+    radial-gradient(circle at 16% 78%, #fff3e0 0 8%, #f6b6cf 9% 11%, transparent 12%),
+    radial-gradient(circle at 86% 74%, #ffd1e4 0 9%, #f49ac1 10% 12%, transparent 13%),
+    radial-gradient(circle at 40% 44%, #fff8ee 0 6%, transparent 7%); }
+  .screen .glitter { backdrop-filter: blur(7px) saturate(1.6); background:
+    radial-gradient(circle at 20% 30%, #fff 0 .4%, transparent .6%), radial-gradient(circle at 64% 18%, #ffe14d 0 .5%, transparent .7%),
+    radial-gradient(circle at 80% 60%, #fff 0 .4%, transparent .6%), radial-gradient(circle at 35% 72%, #c58cff 0 .6%, transparent .8%),
+    radial-gradient(circle at 52% 44%, #fff 0 .5%, transparent .7%), #b77cff33; }
+  .screen .dark { background: radial-gradient(ellipse 34% 30% at 50% 78%, transparent 40%, #07041af2 100%); }
   .itemName { font-size: 1.1em; }
   .itemDoes { font-size: 0.78em; }
   .screen .active { position: absolute; top: 4.67em; left: 0; white-space: pre; color: #ffe08a; }
-  .time.napping { color: #a6f0c6; }
   body.split #help { display: none !important; }
   #help { bottom: 20px; left: 24px; font-size: 14px; line-height: 1.6; max-width: calc(100% - 240px); }
   #pad.on { color: #c8f7a6; }
@@ -178,10 +194,11 @@
 <!-- Each player's own numbers, laid over their part of the screen. -->
 <template id="screenHud">
   <div class="hud screen">
+    <div class="blind frosting"></div><div class="blind glitter"></div><div class="blind dark"></div>
     <div class="race"><div class="who"></div><div class="lap"></div><div class="time"></div><div class="best"></div></div>
     <div class="place"></div>
     <div class="gauge"><span class="speed">0</span> km/h</div>
-    <div class="item"><div class="slot"></div><div><div class="itemName"></div><div class="itemDoes"></div></div><div class="active"></div></div>
+    <div class="item"><div class="slot"></div><span class="uses"></span><div class="slot2"></div><div><div class="itemName"></div><div class="itemDoes"></div></div><div class="active"></div></div>
     <div class="center"><div class="big"></div><div class="small"></div></div>
   </div>
 </template>
@@ -194,9 +211,9 @@
 </div>
 <div class="hud" id="help">
   <div id="pad"></div>
-  <div>Controller: stick steers, bottom button or right trigger = go, right button = brake, shoulder button = hop and drift, left or top button = use power-up</div>
-  <div>Keyboard: arrows or WASD, Space = hop, Q = drift, E = use power-up, R = restart, G = graphics</div>
-  <div>Split screen: friends join on the map screen with Select on their controller, or Right Shift for the arrow keys (Right Shift = hop and drift, / = power-up)</div>
+  <div>Controller: stick steers, bottom button or right trigger = go, right button = brake, shoulder button = hop and drift, left button = use power-up, top button = swap power-ups</div>
+  <div>Keyboard: arrows or WASD, Space = hop, Q = drift, E = use power-up, F = swap power-ups, R = restart, G = graphics</div>
+  <div>Split screen: friends join on the map screen with Select on their controller, or Right Shift for the arrow keys (Right Shift = hop and drift, / = power-up, . = swap)</div>
   <div>In the air: steer to glide, brake to dive</div>
 </div>
 
