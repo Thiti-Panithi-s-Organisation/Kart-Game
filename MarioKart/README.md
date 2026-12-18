@@ -109,7 +109,7 @@ anywhere off it, grass or dirt, slows you down.
    class, and each map keeps a best lap per class.
 1. **How many players?** Players are only chosen here, at the start. Pick 1 to 4 with the stick or arrows and press Go. With more than one,
    each player takes their controls in turn: Go (A) on a controller, **Space** for the left of the
-   keyboard (WASD, Space hops, Q drifts, E uses a power-up, F swaps) or **Right Shift** for the right (the
+   keyboard (WASD, Space hops, Left Shift drifts, E uses a power-up, F swaps) or **Right Shift** for the right (the
    arrows, Right Shift hops and drifts, / uses a power-up, . swaps). Alone, you drive with anything.
 2. **Choose your driver.** A panel each, driven by your own controls: left and right pick a driver
    (or your own custom one, with its name, body, skin, eyes and hat rows), Go moves down and readies

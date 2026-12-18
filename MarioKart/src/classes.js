@@ -5,20 +5,24 @@
 
 const KEY = 'kart-class';
 
-// Each class multiplies the kart's numbers (tuning.js, after the garage parts).
+// Each class multiplies the kart's numbers (tuning.js, after the garage parts). Each class up is
+// 25% faster and quicker off the line (compounding: Hyper is 1.25 x 1.25 Club), and steers 10% sharper (quicker wheels, more grip): not enough to keep up with the
+// speed, so every class up is harder to drive. Pro goes as fast as the race always has; Club steers
+// exactly as the sliders say.
 // fovKick: how much the camera widens with speed, so a fast class feels fast.
+const sharper = (k) => ({ turn: k, driftTurn: k, cornerGrip: k, steerRate: k });
 export const CLASSES = [
   {
     id: 'club', name: 'Club', about: 'Gentle engines. Room to learn the lines.',
-    scale: { topSpeed: 0.82, accel: 0.85, boostPower: 0.97 }, fovKick: 0.8,
+    scale: { topSpeed: 0.8, accel: 0.8, boostPower: 0.97, loopGravity: 0.64, ...sharper(1) }, fovKick: 0.8,
   },
   {
     id: 'pro', name: 'Pro', about: 'The proper race. Brake for the hairpins.',
-    scale: {}, fovKick: 1,
+    scale: { ...sharper(1.1) }, fovKick: 1,
   },
   {
     id: 'hyper', name: 'Hyper', about: 'Monster engines. Brutal speed, brake early or hit the wall.',
-    scale: { topSpeed: 1.28, accel: 1.4, boostPower: 1.04, brake: 1.2, cornerGrip: 1.1, turn: 1.05 }, fovKick: 1.5,
+    scale: { topSpeed: 1.25, accel: 1.25, boostPower: 1.04, brake: 1.2, ...sharper(1.21) }, fovKick: 1.5,
   },
 ];
 

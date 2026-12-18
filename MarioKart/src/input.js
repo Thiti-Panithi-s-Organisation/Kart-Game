@@ -66,8 +66,8 @@ function mapFor(pad) {
 // Player 1 always sits in seat 0 with pad 'rest', so on their own they drive with anything.
 
 const KEYS = {
-  all: { left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], go: ['ArrowUp', 'KeyW'], brake: ['ArrowDown', 'KeyS'], hop: ['Space'], drift: ['KeyQ'], use: ['KeyE'], swap: ['KeyF'] },
-  left: { left: ['KeyA'], right: ['KeyD'], go: ['KeyW'], brake: ['KeyS'], hop: ['Space'], drift: ['KeyQ'], use: ['KeyE'], swap: ['KeyF'] },
+  all: { left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], go: ['ArrowUp', 'KeyW'], brake: ['ArrowDown', 'KeyS'], hop: ['Space'], drift: ['ShiftLeft', 'ShiftRight', 'KeyQ'], use: ['KeyE'], swap: ['KeyF'] },
+  left: { left: ['KeyA'], right: ['KeyD'], go: ['KeyW'], brake: ['KeyS'], hop: ['Space'], drift: ['ShiftLeft', 'KeyQ'], use: ['KeyE'], swap: ['KeyF'] },
   // The second player on one keyboard: Right Shift hops and drifts (like a controller's shoulder
   // button), the key under it, / (or - on some keyboards), uses a power-up, and . swaps them.
   right: { left: ['ArrowLeft'], right: ['ArrowRight'], go: ['ArrowUp'], brake: ['ArrowDown'], hop: ['ShiftRight'], drift: ['ShiftRight'], use: ['Slash', 'Minus'], swap: ['Period'] },

@@ -27,16 +27,18 @@ const arc = (cx, cz, r, from, to, step = 18) => {
 
 // A hairpin, like the one at the bottom of Monte Carlo's hill: a long straight into a turn so tight
 // you nearly stop, then out down the other side. You arrive heading `dir` degrees (0 = +x, 90 = +z)
-// at [x, z], go round a bend `r` metres from its middle (to the right; `turn` degrees), and leave
-// on a straight `out` metres long. The two legs are closer than two walls apart near the bend:
-// the strip between them is a barrier (see CUT in track.js), so it cannot be cut.
-const hairpin = ([x, z], dir, { r = 15, turn = 160, out = 110 } = {}) => {
+// at [x, z], go round a bend `r` metres from its middle (to the right, or to the left with left: true;
+// `turn` degrees), and leave on a straight `out` metres long. turn 180 makes a symmetrical U, the two
+// legs side by side. The legs are closer than two walls apart near the bend: the strip between them
+// is a barrier (see CUT in track.js), so it cannot be cut.
+const hairpin = ([x, z], dir, { r = 15, turn = 160, out = 110, left = false } = {}) => {
   const rad = (d) => (d * Math.PI) / 180;
-  const cx = x + Math.cos(rad(dir - 90)) * r; // the middle of the bend, to the right
-  const cz = z + Math.sin(rad(dir - 90)) * r;
-  const bend = arc(cx, cz, r, dir + 90, dir + 90 - turn, 5);
-  const end = [cx + Math.cos(rad(dir + 90 - turn)) * r, cz + Math.sin(rad(dir + 90 - turn)) * r];
-  const away = rad(dir - turn);
+  const k = left ? -1 : 1; // which way round
+  const cx = x + Math.cos(rad(dir - 90 * k)) * r; // the middle of the bend
+  const cz = z + Math.sin(rad(dir - 90 * k)) * r;
+  const bend = arc(cx, cz, r, dir + 90 * k, dir + 90 * k - turn * k, 5);
+  const end = [cx + Math.cos(rad(dir + 90 * k - turn * k)) * r, cz + Math.sin(rad(dir + 90 * k - turn * k)) * r];
+  const away = rad(dir - turn * k);
   return [...bend, ...line(end, [end[0] + Math.cos(away) * out, end[1] + Math.sin(away) * out], 22)];
 };
 
@@ -119,9 +121,10 @@ export const BUILT_IN = [
       [1698, 120], [1712, 0], [1760, -110], [1800, -240], [1770, -370], [1700, -470], // south, snaking...
       [1660, -590], [1610, -700], [1520, -780], [1410, -805], [1310, -775], [1240, -705], // ...and sweeping round...
       [1195, -609], [1091, -439], [987, -268], [883, -97], [779, 74], [675, 245],
-      [545, 458], // ...into the Boost Run: 1 km of pads, dead straight into the middle...
-      [505, 525], [460, 572], [415, 568], [392, 520], // ...hairpin on the canyon's lip...
-      [380, 440], [420, 360], [430, 300], [400, 280], // ...south, away from the canyon crossing...
+      [545, 458], [520, 499], // ...into the Boost Run: 1 km of pads, dead straight to the canyon...
+      // ...and a U-turn hairpin on its lip, both legs side by side: stand on the brakes...
+      ...hairpin([503, 527], 121.4, { left: true, turn: 180, out: 60 }),
+      [515, 432], [500, 385], [478, 335], [445, 297], [400, 280], // ...and south, away from the canyon crossing...
       [368, 283], [348, 302], [336, 332], [295, 366], [240, 376], [190, 357], [157, 318], [149, 270], [157, 240], // ...up round Lookout Mesa...
       [180, 225], [205, 215], [230, 191], // ...over the top and off the edge...
       [260, 162], [300, 120], [320, 40], [310, -70], // ...down to the plain...
