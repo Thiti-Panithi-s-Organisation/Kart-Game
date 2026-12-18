@@ -1,5 +1,6 @@
 // The screens before the map vote, in order:
 //   0. Title: the game's name and its drivers. Go (or Start) to play.
+//   ½. Class: how powerful the engines are (classes.js), for everyone in the race.
 //   1. Players: how many are playing, and everyone takes a controller or half the keyboard.
 //   2. Drivers: one panel per player, each driven by that player's own controls.
 //   3. Vehicles: the same, for the vehicle, its paint and the parts, with the stats.
@@ -18,6 +19,7 @@ import { MAX_PLAYERS, PLAYER_COLORS, lookOf } from './players.js';
 import { ROSTER, CUSTOM, CUSTOM_ID, characterById, say } from './roster.js';
 import { colorHex } from './character.js';
 import { drawFace } from './face.js';
+import { CLASSES, loadClass, saveClass } from './classes.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -48,7 +50,8 @@ const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
 
 // players: from players.js. onDone() when every vehicle is ready.
 export function createSelect(players, onDone) {
-  let stage = 'title'; // 'title', 'players', 'driver' or 'vehicle'
+  let stage = 'title'; // 'title', 'class', 'players', 'driver' or 'vehicle'
+  let cls = loadClass(); // the engine class, kept for next time
   let claiming = false; // seats are being taken on the players screen
   let count = players.count;
   let was = { go: true, steer: true, brake: true };
@@ -56,7 +59,7 @@ export function createSelect(players, onDone) {
   let seatedAt = 0; // when the last seat was taken: a moment to see it before moving on
   const showrooms = []; // one 3D preview per player, made when first needed and kept
 
-  const VIEWS = ['titleView', 'playersView', 'selectView'];
+  const VIEWS = ['titleView', 'classView', 'playersView', 'selectView'];
   const showView = (id) => { for (const v of VIEWS) $(v).hidden = v !== id; };
 
   // --- 0. Title ---
@@ -92,9 +95,44 @@ export function createSelect(players, onDone) {
   function start() {
     claiming = false;
     count = players.count;
-    showPlayers();
+    showClass();
   }
   $('titleStart').onclick = () => { $('titleStart').blur(); start(); };
+
+  // --- ½. Engine class ---
+
+  function showClass() {
+    stage = 'class';
+    showView('classView');
+    $('classes').replaceChildren(...CLASSES.map((c, i) => {
+      const b = Object.assign(document.createElement('button'), { className: 'class' });
+      b.setAttribute('aria-pressed', c === cls);
+      const meter = Object.assign(document.createElement('div'), { className: 'meter', textContent: '▮'.repeat(i + 1) + '▯'.repeat(CLASSES.length - 1 - i) });
+      const name = Object.assign(document.createElement('div'), { className: 'name', textContent: c.name });
+      const about = Object.assign(document.createElement('div'), { className: 'about', textContent: c.about });
+      b.append(meter, name, about);
+      b.onclick = () => { b.blur(); cls = c; pickClass(); };
+      return b;
+    }));
+  }
+
+  function pickClass() {
+    saveClass(cls);
+    showPlayers();
+  }
+  $('classBack').onclick = () => { $('classBack').blur(); showTitle(); };
+
+  function updateClass(input) {
+    const now = { go: input.go > 0.5, steer: Math.abs(input.steer) > 0.5, brake: input.brake > 0.5 };
+    if (now.steer && !was.steer) {
+      const i = CLASSES.indexOf(cls) + Math.sign(input.steer);
+      cls = CLASSES[Math.max(0, Math.min(CLASSES.length - 1, i))];
+      showClass();
+    }
+    if (now.go && !was.go) pickClass();
+    else if (now.brake && !was.brake) showTitle();
+    was = now;
+  }
 
   function updateTitle(input, dt) {
     drawTitle(dt);
@@ -167,7 +205,7 @@ export function createSelect(players, onDone) {
     } else {
       if (now.steer && !was.steer) { count = Math.max(1, Math.min(MAX_PLAYERS, count + Math.sign(input.steer))); showPlayers(); }
       if (now.go && !was.go) confirmCount();
-      else if (now.brake && !was.brake) showTitle();
+      else if (now.brake && !was.brake) showClass();
     }
     was = now;
   }
@@ -397,6 +435,8 @@ export function createSelect(players, onDone) {
   return {
     // at: 'title' (the game opening), 'driver' (after a race: same players) or 'vehicle' (the map
     // vote's Back button).
+    // The engine class picked for this race.
+    get engineClass() { return cls; },
     open(at = 'title') {
       count = players.count;
       claiming = false;
@@ -406,6 +446,7 @@ export function createSelect(players, onDone) {
     },
     update(input, dt) {
       if (stage === 'title') updateTitle(input, dt);
+      else if (stage === 'class') updateClass(input);
       else if (stage === 'players') updatePlayers(input, dt);
       else updatePanels(dt);
     },

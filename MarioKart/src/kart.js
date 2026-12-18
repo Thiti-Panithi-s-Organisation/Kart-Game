@@ -2,7 +2,7 @@
 // and sliding is added on top, so it always stays controllable.
 // No graphics code in here, so the same rules can drive computer karts later.
 
-import { ROAD, WALL, LOOP_RADIUS, LOOP_SIDE, PAD, TUNNEL_HEIGHT } from './track.js';
+import { LOOP_RADIUS, LOOP_SIDE, PAD, TUNNEL_HEIGHT, CUT } from './track.js';
 
 const GRAVITY = 32;
 const MOON_GRAVITY = 9;
@@ -24,6 +24,11 @@ export const LOOP_SAFE_SPEED = 26; // enter slower than this and you will probab
 const STEP_UP = 0.7; // anything taller than this is a wall, like the back of a ramp
 const KART_RADIUS = 1.1;
 const MIN_DRIFT_SPEED = 12;
+// How fast the wheels follow the stick: lower is lazier. A tap no longer snaps the kart round.
+const STEER_RATE = 7;
+// A drift can turn this much harder than the tyres' grip allows in a normal turn: it is a slide,
+// not magic, so a hairpin still needs braking for even with a drift.
+const DRIFT_GRIP = 1.2;
 
 // Hold a drift this long (seconds, roughly) to earn each boost level.
 const TIERS = [
@@ -87,7 +92,7 @@ export function stepKart(kart, inputGiven, dt, track, T) {
   const { grounded } = kart;
   let jump = 0;
 
-  kart.steer += (input.steer - kart.steer) * ease(18, dt);
+  kart.steer += (input.steer - kart.steer) * ease(STEER_RATE, dt);
 
   // --- Power-ups ---
   // What each one does is in powers.js; here the kart lets go of it, and Moon Hop jumps.
@@ -166,8 +171,7 @@ export function stepKart(kart, inputGiven, dt, track, T) {
   else if (kart.gliding) max *= T.airSpeed ?? 1;
   else {
     if (kart.onGrass) max *= T.grassSpeed;
-    // Dirt roads are half as slow as grass, and off-road tyres hardly notice them.
-    else if (kart.onDirt) max *= 0.55 + 0.45 * T.grassSpeed;
+    // A dirt road is as quick as tarmac; it is off its edge, in the loose dirt, that you slow down.
     // Hard normal turns cost a little speed. Drifting does not, so it is worth learning.
     if (!kart.driftDir) max *= 1 - 0.12 * (T.cornerLoss ?? 1) * Math.abs(kart.steer);
   }
@@ -195,13 +199,19 @@ export function stepKart(kart, inputGiven, dt, track, T) {
   if (kart.speed > max) kart.speed += (max - kart.speed) * ease(2.5, dt);
 
   // --- Steering --- (positive = turning right)
+  // The tyres can only push sideways so hard (T.cornerGrip, metres per second per second), so the
+  // faster you go, the wider the tightest turn: at full speed even full lock only takes a gentle
+  // bend, and tight corners need braking for. The whole stick is still used: full lock is always
+  // the tightest turn there is at that speed.
+  const speed = Math.max(1, Math.abs(kart.speed));
+  const cornerGrip = T.cornerGrip ?? 20;
   let turnRate;
   if (kart.driftDir) {
-    turnRate = kart.driftDir * T.driftTurn * (1 + 0.55 * into);
+    const most = T.driftTurn * 1.55;
+    turnRate = kart.driftDir * T.driftTurn * (1 + 0.55 * into) * Math.min(1, (DRIFT_GRIP * cornerGrip) / (speed * most));
   } else {
     const bite = clamp(kart.speed / 8, -1, 1);
-    const calm = 1 - 0.12 * clamp(kart.speed / T.topSpeed, 0, 1);
-    turnRate = kart.steer * T.turn * bite * calm;
+    turnRate = kart.steer * Math.min(T.turn * Math.abs(bite), cornerGrip / speed) * Math.sign(bite);
   }
   if (!grounded) turnRate *= kart.gliding ? 0.8 * (T.airTurn ?? 1) : 0.6;
   kart.heading -= turnRate * dt;
@@ -258,7 +268,24 @@ export function stepKart(kart, inputGiven, dt, track, T) {
   // --- Walls: push back in, bounce a little, turn along the wall ---
   // Only on the ground: in the air nothing holds you in, and you can fly out over the barriers.
   // Down in a mine there is rock all round, so its walls hold you in the air as well.
+  const wasOn = kart.branch;
   let near = track.locate(kart.x, kart.z, kart.branch);
+  // Hopping from one leg of a hairpin to the other, across the strip between them: that is a barrier.
+  if (wasOn < 0 && near.on < 0 && kart.offAt === null) {
+    const jump = Math.abs(((near.at - kart.trackAt + track.length * 1.5) % track.length) - track.length / 2);
+    if (jump > CUT) {
+      events.bump = Math.abs(kart.speed);
+      kart.x = from.x;
+      kart.z = from.z;
+      // Bounce back off it, and turn to run along the road you are on.
+      vx = -vx * 0.3;
+      vz = -vz * 0.3;
+      kart.speed *= -0.3;
+      kart.slide = 0;
+      endDrift(kart);
+      near = track.locate(kart.x, kart.z, kart.branch);
+    }
+  }
   kart.branch = near.on;
   const limit = near.wall - KART_RADIUS;
   const sunk = near.on >= 0 && near.ground < -5;

@@ -7,6 +7,7 @@ import { tuning, SLIDERS, resetTuning, isTuned } from './tuning.js';
 import { createScene, layout } from './scene.js';
 import { createMenu } from './menu.js';
 import { tuneFor } from './garage.js';
+import { classTune } from './classes.js';
 import { lapsFor } from './maps.js';
 import { POWERS, createCubes, stepCubes, pickUp, drawIcon, bandFor, useItem, stepThings, aiItemRule, aiSeekBox } from './powers.js';
 import { createRacer, lineUp, IDLE } from './racers.js';
@@ -49,10 +50,10 @@ function startRace(map) {
   cubes = createCubes(track);
   things = [];
   laps = lapsFor(track.length);
-  bestKey = `kart-best-${map.id}`;
-  // The first map's record was saved under another name before there were more maps.
-  const old = map.id === 'loop' ? localStorage.getItem('kart-best-1906') : 0;
-  best = Number(localStorage.getItem(bestKey) || old) || 0;
+  // Each map keeps a record per engine class. v2: the roads got wider and the hairpins came in,
+  // so records from before do not compare.
+  bestKey = `kart-best-v2-${map.id}-${menu.engineClass.id}`;
+  best = Number(localStorage.getItem(bestKey)) || 0;
   scene.load(track, cubes, map.biome);
   // Every race from the menus starts on the normal numbers; slider play lasts one race.
   resetTuning();
@@ -373,7 +374,7 @@ function frame(now) {
   if (inputs.some((i) => i.restart)) restart();
 
   owed += dt;
-  for (const r of racers) r.T = tuneFor(tuning, r.build);
+  for (const r of racers) r.T = classTune(tuneFor(tuning, r.build), menu.engineClass);
   while (owed >= STEP) {
     step(inputs);
     owed -= STEP;

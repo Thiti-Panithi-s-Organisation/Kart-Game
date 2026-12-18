@@ -6,6 +6,8 @@
 // one moves up; swap trades them round. A box only fills an empty slot: with both full you drive
 // through it and it stays for the next racer.
 
+import { ROAD } from './track.js';
+
 // role: speed, attack (sabotage), sight (only what you can see), defence, catchup.
 // seconds: how long it lasts once used (on you, or on whoever it hits). uses: fires this many times.
 export const POWERS = {
@@ -90,7 +92,11 @@ export function cubeRowsFor(track) {
 const busy = (track, at) => track.ramps.some((r) => at > r.at - 20 && at < r.at + r.length + (r.clear || 0))
   || track.loops.some((l) => at > l - 70 && at < l + 30);
 
-export const CUBE_LANES = LANES;
+// LANES are for a road 8 m either side of the middle line; the main road is wider now, so its rows spread out to match.
+export const CUBE_LANES = LANES.map((lane) => (lane * ROAD) / 8);
+// How close a kart has to come to a box to take it: a brush with the side of the box counts.
+const REACH = 2.2;
+const GOLD_REACH = 2.65;
 
 const box = (p, lane, ground, gold = false) => ({
   x: p.x + p.rx * lane,
@@ -105,7 +111,7 @@ export function createCubes(track) {
   const rows = cubeRowsFor(track);
   const cubes = rows.flatMap((at) => {
     const p = track.pointAt(at);
-    return LANES.map((lane) => box(p, lane, track.groundAt(at)));
+    return CUBE_LANES.map((lane) => box(p, lane, track.groundAt(at)));
   });
   const wrap = (at) => ((at % track.length) + track.length) % track.length;
   // Gold boxes on the brave lines: where a jump lands and just out of a loop, one in the middle,
@@ -144,7 +150,7 @@ export function pickUp(cubes, kart, band) {
   if (kart.items.length >= SLOTS) return null;
   for (const c of cubes) {
     if (c.wait || kart.y > c.y + 2.4 || kart.y < c.y - 2) continue;
-    if (Math.hypot(kart.x - c.x, kart.z - c.z) < (c.gold ? 2.2 : 1.8)) {
+    if (Math.hypot(kart.x - c.x, kart.z - c.z) < (c.gold ? GOLD_REACH : REACH)) {
       c.wait = COMES_BACK;
       const id = rollPower(band, c.gold);
       kart.items.push({ id, uses: POWERS[id].uses || 1 });
@@ -423,7 +429,7 @@ export function aiSeekBox(racer, cubes, track) {
     const front = dx * fx + dz * fz;
     if (front < 8 || front > 60) continue;
     const side = dx * -fz + dz * fx; // + to the right
-    if (Math.abs(side) > 10) continue; // on some other stretch of road
+    if (Math.abs(side) > ROAD + 6) continue; // on some other stretch of road
     if (!best || Math.abs(side) < Math.abs(best)) best = side;
   }
   if (best === null) return;

@@ -1,8 +1,15 @@
 // Turns a map's points into a smooth closed road. The maps themselves are in maps.js.
 // No graphics code in here.
 
-export const ROAD = 8; // half the road width
-export const WALL = 12; // distance from the middle of the road to the wall
+export const ROAD = 12; // half the road width
+export const WALL = 18; // distance from the middle of the road to the wall
+// Roads were once 2/3 this wide. Side routes give their width in those old metres (a map's `width`),
+// and are widened by the same amount, so a narrow route stays narrow next to the main road.
+export const WIDEN = 1.5;
+// Two pieces of road closer than 2 x WALL (the two legs of a hairpin) share the strip between them.
+// A kart there must not hop from one to the other: whichever is nearest swaps by more than this
+// many metres of track in one step, and that counts as hitting the barrier in the middle.
+export const CUT = 20;
 
 // A map can list its ramps as metres after the start line, or as objects:
 // { at: metres } or { near: [x, z] }, plus a type from RAMP_TYPES (default 'ramp').
@@ -284,6 +291,17 @@ export function createTrack({ points, ramps, loops, pads, cubes, strips, canyons
     return [-edge + (edge - 6.4) * t, edge - (edge + 1.6) * t];
   }
 
+  // A bend tighter than a 25 m radius (a hairpin) somewhere in the `span` metres from `at`.
+  function hairpinNear(at, span) {
+    for (let d = 0; d <= span; d += 5) {
+      const a = pointAt((at + d + length) % length);
+      const b = pointAt((at + d + 20 + length) % length);
+      const turn = Math.abs(Math.atan2(a.tx * b.tz - a.tz * b.tx, a.tx * b.tx + a.tz * b.tz));
+      if (turn > 20 / 25) return true;
+    }
+    return false;
+  }
+
   // Long straights get a mega ramp, shorter ones a normal ramp, and every third one a kicker.
   function findRamps() {
     const found = [];
@@ -294,6 +312,8 @@ export function createTrack({ points, ramps, loops, pads, cubes, strips, canyons
         ? (found.length % 3 === 2 ? 'kicker' : 'ramp') : null;
       if (!type || at + RAMP_TYPES[type].length + RAMP_TYPES[type].clear > length) continue;
       if (loops.some((l) => clash(l, rampAt(at, type)))) continue;
+      // Not where a jump could carry you into a hairpin, or over it: a fast kart could fly the lot.
+      if (hairpinNear(at - 40, RAMP_TYPES[type].length + RAMP_TYPES[type].clear + 160)) continue;
       found.push(rampAt(at, type));
     }
     return found;
@@ -454,7 +474,7 @@ export function createTrack({ points, ramps, loops, pads, cubes, strips, canyons
     for (let at = 120; at < length - 60 && found.length < 8; at += 10) {
       if (found.length && at - found[found.length - 1].at < 520) continue;
       if (padBusy(at) || bendAt(at, 0, 60) > 4) continue;
-      found.push({ at, side: [0, -4, 4][found.length % 3] });
+      found.push({ at, side: [0, -6, 6][found.length % 3] });
     }
     return found;
   }
@@ -476,8 +496,8 @@ export function createTrack({ points, ramps, loops, pads, cubes, strips, canyons
   const cubeRows = cubes ? cubes.map((c) => (typeof c === 'number' ? c : place(c))).sort((a, b) => a - b) : null;
 
   // Splits: another road leaves the main one at `from` and joins it again at `to`, by way of `via`.
-  // heights: [[x, z, height], ...] along it (0 elsewhere). surface 'dirt' is slower unless you
-  // have off-road grip. Progress along a branch counts as progress along the main road it skips.
+  // heights: [[x, z, height], ...] along it (0 elsewhere). surface 'dirt': a dirt road, as quick as
+  // tarmac; off its edges is loose dirt, which slows you like grass unless you have off-road grip. Progress along a branch counts as progress along the main road it skips.
   const branches = (splits || []).map((spec, index) => {
     const A = nearest(...spec.from);
     const B = nearest(...spec.to);
@@ -488,7 +508,7 @@ export function createTrack({ points, ramps, loops, pads, cubes, strips, canyons
       .sort((p, q) => p[0] - q[0]);
     const span = ((B.at - A.at) + length) % length;
     // A narrow road (spec.width is its half width) and boost pads swapping sides every so often.
-    const road = spec.width || ROAD;
+    const road = spec.width ? spec.width * WIDEN : ROAD;
     const pads = [];
     for (let u = 120; spec.padEvery && u < path.length - 120; u += spec.padEvery) {
       pads.push({ at: u, half: 1.8, side: (pads.length % 2 ? 1 : -1) * (road - 2.3) }); // off the middle line: weave for them

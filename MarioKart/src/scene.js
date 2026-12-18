@@ -335,7 +335,7 @@ export function createScene() {
     }
     camera.lookAt(s.look);
     // The view widens with speed. Round a loop it holds steady, so slowing at the top is no zoom.
-    const fov = 62 + 10 * Math.min(1, Math.max(0, speed / T.topSpeed)) + (r.boosting ? 9 : 0);
+    const fov = 62 + 10 * (T.fovKick ?? 1) * Math.min(1, Math.max(0, speed / T.topSpeed)) + (r.boosting ? 9 : 0);
     if (!r.looping) s.fov += (fov - s.fov) * (1 - Math.exp(-5 * dt));
     camera.fov = fitFov(s.fov, camera.aspect);
     camera.updateProjectionMatrix();

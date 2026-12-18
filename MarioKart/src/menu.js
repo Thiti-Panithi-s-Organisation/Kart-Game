@@ -36,13 +36,13 @@ export function createMenu(onRace) {
     $('voteView').hidden = $('drawView').hidden = true;
     select.open(at);
   }
-  const selecting = () => !$('titleView').hidden || !$('playersView').hidden || !$('selectView').hidden;
+  const selecting = () => !$('titleView').hidden || !$('classView').hidden || !$('playersView').hidden || !$('selectView').hidden;
   let started = false; // the title and the players screen come once; after a race, the drivers
 
   // --- Voting ---
 
   function showVote() {
-    $('drawView').hidden = $('titleView').hidden = $('playersView').hidden = $('selectView').hidden = true;
+    $('drawView').hidden = $('titleView').hidden = $('classView').hidden = $('playersView').hidden = $('selectView').hidden = true;
     $('voteView').hidden = false;
     pressedWas = []; // controls held from the screen before do not count
     $('cards').replaceChildren(...maps().map((map, i) => {
@@ -272,6 +272,7 @@ export function createMenu(onRace) {
 
   return {
     players, // everyone on this computer, player 1 first, with their build and look: see players.js
+    get engineClass() { return select.engineClass; }, // how powerful the engines are: classes.js
     isOpen: () => !$('menu').hidden,
     open() {
       votes = [];
