@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { ROAD, WALL, LOOP_HALF_WIDTH, PAD, TUNNEL_HEIGHT } from './track.js';
+import { ROAD, WALL, CUT, LOOP_HALF_WIDTH, PAD, TUNNEL_HEIGHT } from './track.js';
 
 export const SUN = new THREE.Vector3(32, 40, -26).normalize(); // direction the sunlight comes from
 
@@ -753,6 +753,18 @@ function chevrons(a, b) {
   }, [3, 1]);
 }
 
+// How far out from the middle of the road, to the `side`, another part of the road (one well
+// along the track) becomes the nearer one: the middle of the strip between two legs. null when
+// that is on the road itself or past the wall, or when it is just this road's own side route.
+function middleOf(track, p, side) {
+  const along = (q) => Math.abs(((q.at - p.at + track.length * 1.5) % track.length) - track.length / 2);
+  for (let d = ROAD + 0.9; d <= WALL + 0.6; d += 0.5) {
+    const q = track.nearest(p.x + p.rx * side * d, p.z + p.rz * side * d);
+    if (along(q) > CUT) return d - 0.45 > ROAD + 0.9 ? d - 0.45 : null;
+  }
+  return null;
+}
+
 // Padded barrier blocks along both sides, except where another piece of road is in the way.
 function buildBarriers(world, track, near, heightAt, extra = []) {
   const spots = [...extra];
@@ -765,6 +777,12 @@ function buildBarriers(world, track, near, heightAt, extra = []) {
       const h = heightAt(p.at);
       if (Number.isNaN(h)) continue; // nothing to stand on over a canyon
       if (near(x, z, 32) > WALL) spots.push([x, Math.max(h, track.groundAt(p.at)), z, Math.atan2(p.tx, p.tz), i]);
+      else {
+        // Another leg of road close by, as in a hairpin: a row of barriers down the middle of the
+        // strip between them, where the kart physics puts its wall (CUT in track.js).
+        const mid = middleOf(track, p, s);
+        if (mid) spots.push([p.x + p.rx * s * mid, Math.max(h, track.groundAt(p.at)), p.z + p.rz * s * mid, Math.atan2(p.tx, p.tz), i]);
+      }
     }
   }
   // Extra bumpers where the road narrows before a loop
@@ -1434,10 +1452,12 @@ function buildBranch(world, track, { b, kind }, biome) {
   const band = (lo, hi, y) => (w, h, p) => { const [a, c] = clip(p, lo(w), hi(w)); return [[a, h + y], [c, h + y]]; };
 
   if (dirt) {
-    // A dirt track. Down on a canyon floor there is no track at all: you drive on the floor
-    // itself, through the stream, between boulders (see scatter).
+    // A dirt road: packed hard and darker down the middle, as quick as tarmac, with loose lighter
+    // dirt out to the walls, which slows you like grass. Down on a canyon floor the floor itself is
+    // the loose dirt, so only the packed track is laid on it, between the boulders (see scatter).
     const floorRun = (i) => kind[i] === 'open' && b.groundAt(b.samples[i].at) < -5;
-    parts.add(strip(b, at(band((w) => -w.wall, (w) => w.wall, 0.03)), (i) => (floorRun(i) ? null : '#b08055'), { vScale: 5, heightAt: height, material: roadMat }));
+    parts.add(strip(b, at(band((w) => -w.wall, (w) => w.wall, 0.03)), (i) => (floorRun(i) ? null : '#c9a274'), { vScale: 5, heightAt: height, material: roadMat }));
+    parts.add(strip(b, at(band((w) => -w.road, (w) => w.road, 0.06)), () => '#8f5f3a', { vScale: 5, heightAt: height, material: roadMat }));
   } else {
     parts.add(strip(b, at(band((w) => -w.road, (w) => w.road, 0.03)), () => biome.road, { vScale: 14, heightAt: height, material: roadMat }));
     parts.add(strip(b, at(band(() => -0.22, () => 0.22, 0.05)), (i) => (i % 12 < 6 ? '#ffffff' : null), { heightAt: height, material: paint }));

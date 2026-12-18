@@ -134,6 +134,13 @@
   #titleFaces { display: block; width: min(1000px, 100%); height: 170px; margin: 24px auto 8px; }
   .titleHint { font-size: 20px; }
   #titleStart { background: #b8400f; font-size: 26px; padding: 16px 44px; }
+  /* Engine class screen */
+  #classes .class { width: 230px; padding: 18px 14px; border-radius: 18px; border: 5px solid transparent; text-align: center; }
+  #classes .class[aria-pressed=true] { border-color: #d9531e; background: #2d2a3a; }
+  #classes .meter { font-size: 22px; letter-spacing: 2px; color: #ffb347; }
+  #classes .name { font-size: 34px; margin: 4px 0; }
+  #classes .about { font-size: 14px; opacity: .85; }
+  #classView p { margin-top: 16px; }
   /* Players screen */
   #counts .count { width: 84px; height: 84px; font-size: 40px; border-radius: 18px; border: 5px solid transparent; }
   #counts .count[aria-pressed=true] { border-color: #d9531e; background: #2d2a3a; }
@@ -223,6 +230,12 @@
     <canvas id="titleFaces" aria-hidden="true"></canvas>
     <p class="titleHint">Press A on a controller, or Enter, to start</p>
     <div class="row"><button id="titleStart">Start</button></div>
+  </div>
+  <div id="classView" hidden>
+    <h1>Pick your engines</h1>
+    <div class="row" id="classes"></div>
+    <p>Everyone in the race gets the same class. Left and right choose, Go picks, Brake goes back.</p>
+    <div class="row"><button id="classBack">Back</button></div>
   </div>
   <div id="playersView" hidden>
     <h1>How many players?</h1>

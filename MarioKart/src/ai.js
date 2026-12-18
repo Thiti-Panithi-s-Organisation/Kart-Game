@@ -13,12 +13,13 @@ import { createRacer } from './racers.js';
 import { PARTS, KINDS } from './garage.js';
 import { randomLook, readLook } from './character.js';
 import { ROSTER, CUSTOM_ID, lookFor } from './roster.js';
+import { ROAD } from './track.js';
 
 export const GRID_SIZE = 10;
 
 const THINK = 1 / 30; // seconds between decisions; the karts themselves still move at 120 Hz
 const LOOK_AHEAD = 9; // metres ahead to aim at, plus a bit more with speed
-const LANE = 3; // how far either side of the middle line a racer likes to drive
+const LANE = 5; // how far either side of the middle line a racer likes to drive
 const BRAKING = 26; // metres per second, per second: a little under what the brakes can do
 const LOOP_RUN_UP = 160; // never slow down this close before a loop
 const CANYON_RUN_UP = 140; // or before a canyon jump
@@ -139,13 +140,14 @@ const pointOn = (route, at) => route.path.pointAt(route.open ? clamp(at, 0, rout
 // How fast to be going now, to make the bends coming up.
 function safeSpeed(route, T) {
   let best = Infinity;
-  const grip = T.turn * 0.9;
-  for (let d = 0; d <= 70; d += 7) {
+  const turn = T.turn * 0.9; // a little short of what the kart can do, to keep some in hand
+  const grip = (T.cornerGrip ?? 20) * 0.85;
+  for (let d = 0; d <= 84; d += 7) {
     const a = pointOn(route, route.at + d);
     const b = pointOn(route, route.at + d + 8);
     const bend = Math.abs(wrapAngle(Math.atan2(b.tx, b.tz) - Math.atan2(a.tx, a.tz))) / 8; // radians per metre
     if (bend < 1e-4) continue;
-    const corner = grip / bend;
+    const corner = Math.min(turn / bend, Math.sqrt(grip / bend));
     best = Math.min(best, Math.sqrt(corner * corner + 2 * BRAKING * d));
   }
   return best;
@@ -193,9 +195,9 @@ export function drive(racer, track, racers, dt, players = []) {
   ai.laneDrift += (Math.random() * 2 - 1) * 0.6 * THINK;
   ai.laneDrift = clamp(ai.laneDrift, -1, 1);
   ai.lane = clamp(ai.lane + ai.laneDrift * THINK, -LANE, LANE);
-  const width = route.open ? Math.min(LANE, (route.path.road ?? 8) - 3) : LANE;
+  const width = route.open ? Math.min(LANE, (route.path.road ?? ROAD) - 3) : LANE;
   // Heading for a mystery box (powers.js aiSeekBox sets seek) beats wandering.
-  const lane = !route.open && ai.seek != null ? clamp(ai.seek, -6, 6) : clamp(ai.lane, -width, width);
+  const lane = !route.open && ai.seek != null ? clamp(ai.seek, -(ROAD - 3), ROAD - 3) : clamp(ai.lane, -width, width);
 
   // Aim at a spot on the road a little ahead.
   const ahead = LOOK_AHEAD + Math.max(0, kart.speed) * 0.35;

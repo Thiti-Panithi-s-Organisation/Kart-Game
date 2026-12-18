@@ -10,9 +10,9 @@
 export const STATS = [
   { id: 'accel', name: 'Acceleration', effect: { accel: 0.12 } },
   { id: 'speed', name: 'Top speed', effect: { topSpeed: 0.04 } },
-  { id: 'handling', name: 'Handling', effect: { turn: 0.06, driftTurn: 0.05 } },
+  { id: 'handling', name: 'Handling', effect: { turn: 0.06, driftTurn: 0.05, cornerGrip: 0.04 } },
   { id: 'braking', name: 'Braking', effect: { brake: 0.15 } },
-  { id: 'grip', name: 'Grip', effect: { grip: 0.1, driftSlide: -0.15, cornerLoss: -0.15 } },
+  { id: 'grip', name: 'Grip', effect: { grip: 0.1, driftSlide: -0.15, cornerLoss: -0.15, cornerGrip: 0.03 } },
   { id: 'boost', name: 'Boost', effect: { boostExtra: 0.12, driftCharge: 0.1 } },
   { id: 'air', name: 'Air', effect: { airFall: -0.1, airTurn: 0.12, airSpeed: 0.04 } },
   { id: 'offroad', name: 'Off-road', effect: { grassSpeed: 0.1 } },

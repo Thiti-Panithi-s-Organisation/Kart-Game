@@ -19,7 +19,7 @@ export const TOOLS = [
   { id: 'erase', label: 'Eraser', color: '#e0335c' },
 ];
 
-const PAD_LANES = [-4, 0, 4]; // speed pads snap to the left, middle or right of the road
+const PAD_LANES = [-6, 0, 6]; // speed pads snap to the left, middle or right of the road
 const LOOP_ROOM = [70, 30]; // a loop's funnel before it, and its way out after
 const ERASE_REACH = 22; // pixels
 const LOOP_BEND = 10; // metres the road may wander sideways around a loop

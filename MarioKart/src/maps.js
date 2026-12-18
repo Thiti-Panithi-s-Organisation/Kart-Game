@@ -6,7 +6,7 @@ import { cubeRowsFor, CUBE_LANES } from './powers.js';
 
 const KEY = 'kart-maps';
 const MIN_CORNER = 18; // tightest corner, as a radius in metres
-const MIN_GAP = 30; // how far apart two pieces of road must be
+const MIN_GAP = 2 * WALL + 6; // how far apart two pieces of road must be
 const METRES_PER_PIXEL = 1.7;
 const MIN_LENGTH = 700;
 const MAX_STRETCH = 3; // how much a cramped drawing may be enlarged
@@ -23,6 +23,21 @@ const arc = (cx, cz, r, from, to, step = 18) => {
     const a = ((from + ((to - from) * i) / n) * Math.PI) / 180;
     return [cx + Math.cos(a) * r, cz + Math.sin(a) * r];
   });
+};
+
+// A hairpin, like the one at the bottom of Monte Carlo's hill: a long straight into a turn so tight
+// you nearly stop, then out down the other side. You arrive heading `dir` degrees (0 = +x, 90 = +z)
+// at [x, z], go round a bend `r` metres from its middle (to the right; `turn` degrees), and leave
+// on a straight `out` metres long. The two legs are closer than two walls apart near the bend:
+// the strip between them is a barrier (see CUT in track.js), so it cannot be cut.
+const hairpin = ([x, z], dir, { r = 15, turn = 160, out = 110 } = {}) => {
+  const rad = (d) => (d * Math.PI) / 180;
+  const cx = x + Math.cos(rad(dir - 90)) * r; // the middle of the bend, to the right
+  const cz = z + Math.sin(rad(dir - 90)) * r;
+  const bend = arc(cx, cz, r, dir + 90, dir + 90 - turn, 5);
+  const end = [cx + Math.cos(rad(dir + 90 - turn)) * r, cz + Math.sin(rad(dir + 90 - turn)) * r];
+  const away = rad(dir - turn);
+  return [...bend, ...line(end, [end[0] + Math.cos(away) * out, end[1] + Math.sin(away) * out], 22)];
 };
 
 // Sky Canyon's great canyon: a meander west to east, its half width growing towards the east.
@@ -48,10 +63,11 @@ export const BUILT_IN = [
     id: 'loop',
     name: 'Lollipop Loop',
     biome: 'meadow',
-    ramps: [{ at: 340, type: 'kicker' }, { at: 825, type: 'ramp' }, { at: 1145, type: 'curve' }, { at: 1760, type: 'ramp' }],
+    // Up the start straight, round the hairpin, and a kicker on the way out of it.
+    ramps: [{ near: [52, 182], type: 'kicker' }, { near: [361, 112], type: 'ramp' }, { near: [261, -104], type: 'curve' }, { near: [1, -146], type: 'ramp' }],
     points: [
-      [0, 0], [0, 90], [10, 170], [50, 215], [105, 205], [130, 160], [125, 105],
-      [150, 65], [200, 60], [235, 95], [235, 150], [265, 195], [320, 200],
+      [0, 0], [0, 90], [0, 170], [0, 205], ...hairpin([0, 240], 90),
+      [95, 98], [150, 65], [200, 60], [235, 95], [235, 150], [265, 195], [320, 200],
       [360, 165], [360, 110], [330, 65], [325, 15], [355, -30], [350, -85],
       [305, -115], [255, -100], [215, -60], [165, -35], [110, -45], [85, -85],
       [100, -135], [145, -165], [150, -215], [110, -250], [55, -245], [15, -205],
@@ -63,7 +79,8 @@ export const BUILT_IN = [
     name: 'The Long Way Home',
     biome: 'forest',
     points: [
-      [0, 0], [0, 120], [0, 240], [30, 340], [120, 380], [210, 340], [240, 250],
+      [0, 0], [0, 120], [0, 240], [0, 330], [0, 365], ...hairpin([0, 400], 90, { out: 75 }),
+      [64, 309], [86, 292], [125, 281], [175, 268], [240, 250],
       [240, 150], [290, 80], [380, 70], [450, 130], [460, 230], [440, 330],
       [480, 420], [570, 450], [680, 430], [760, 370], [770, 270], [700, 200],
       [610, 180], [580, 100], [640, 30], [740, 20], [820, -40], [830, -140],

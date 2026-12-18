@@ -94,9 +94,19 @@ the strong ones. Rows of boxes come about every 250 m and are back 2.5 s after s
 Computer racers use them too (the rule is `aiItemRule` in `src/powers.js`), head for boxes when
 they have a free slot, and drive a little wobbly when they cannot see.
 
+## How it drives
+
+The tyres can only grip so hard, so the faster you go the wider your tightest turn: flat out, even
+full lock only takes a gentle bend, and the tight corners need the brakes. The wheels also follow
+the stick a little lazily, so a tap no longer flicks the kart round. The road is wide (24 m), and
+anywhere off it, grass or dirt, slows you down.
+
 ## Before a race
 
 0. **Title screen.** The game opens on its name and its drivers; press A, Enter or Start.
+½. **Engine class.** Club (gentle), Pro (the normal race) or Hyper (much faster and more powerful,
+   and much harder to keep on the road). Everyone in the race, computer racers too, gets the same
+   class, and each map keeps a best lap per class.
 1. **How many players?** Players are only chosen here, at the start. Pick 1 to 4 with the stick or arrows and press Go. With more than one,
    each player takes their controls in turn: Go (A) on a controller, **Space** for the left of the
    keyboard (WASD, Space hops, Q drifts, E uses a power-up, F swaps) or **Right Shift** for the right (the
@@ -139,11 +149,13 @@ scenery thins out sooner; press G for Low graphics on a slower computer.
 
 ## Maps
 
-- **Lollipop Loop** and **The Long Way Home**: shorter tracks with ramps, kickers and curved jumps.
+- **Lollipop Loop** and **The Long Way Home**: shorter tracks with ramps, kickers and curved jumps,
+  and each a brutal hairpin at the top of the start straight: brake hard, or hit the barrier.
 - **Sky Canyon Rally** (10.5 km, one lap): a winding canyon anchors the map. At the first crossing
   the road splits three ways: the jump (88 m, glide or fall in), a narrow bridge round to the left
   with boost pads to weave for, or a dirt mineshaft that dives under Mine Mesa, runs along the canyon
-  floor through the stream and climbs out (quicker with good off-road tyres, slow on slicks). You
+  floor through the stream and climbs out (the dirt road itself is as quick as tarmac; stray off it
+  into the loose dirt and you slow down, unless you have good off-road tyres). You
   cross back on an arch bridge. Then come the Sky Ramp, a 40 m climb into the clouds with a launch
   through a rainbow, a big rolling hill, two rivers, rock arches, and the Boost Run: 1 km dead
   straight, carpeted with boost pads, over a mega ramp and into a hairpin on the canyon's edge. Then
@@ -171,6 +183,7 @@ Fix one by moving the two parts of the road further apart, not by changing the j
 | --- | --- |
 | `src/tuning.js` | The numbers that decide how the kart feels |
 | `src/kart.js` | Driving rules: speed, steering, hop, drift, boost, walls |
+| `src/classes.js` | Engine classes (Club, Pro, Hyper): how powerful every kart in the race is |
 | `src/racers.js` | Everyone in a race: who they are (build, look, who drives them), grid places, laps |
 | `src/powers.js` | Power-ups: what each does, the odds by place, where the boxes are, things on the road, when computer racers use them |
 | `src/garage.js` | The parts, the eight stats and how they change the driving |
