@@ -66,8 +66,9 @@ export const rollPower = (band, gold = false) => draw((gold ? GOLD : ODDS)[band]
 
 // --- Mystery boxes ---
 
-const ROW_GAP = 250; // about this many metres from one row to the next (about 7 s at top speed)
+const ROW_GAP = 400; // about this many metres from one row to the next (about 11 s at top speed)
 const LANES = [-6, 0, 6]; // sideways from the middle of the road
+const BIG_JUMPS = new Set(['mega', 'cliff', 'canyon', 'sky']); // only these get a gold box after them
 const COMES_BACK = 2.5; // seconds until a taken box returns
 
 // Boxes across a road this wide (half width): three on a full road, fewer on a narrow one.
@@ -108,15 +109,15 @@ export function createCubes(track) {
     return LANES.map((lane) => box(p, lane, track.groundAt(at)));
   });
   const wrap = (at) => ((at % track.length) + track.length) % track.length;
-  // Gold boxes on the brave lines: where a jump lands and just out of a loop, one in the middle,
-  // and never on top of a row.
+  // Gold boxes on the brave lines: where a big jump lands (not every kicker) and just out of a
+  // loop, and never on top of a row.
   const gap = (a, b) => Math.min(wrap(a - b), wrap(b - a));
   const gold = (start) => {
     let at = wrap(start);
     for (let tries = 0; tries < 10 && (busy(track, at) || rows.some((r) => gap(r, at) < 30)); tries++) at = wrap(at + 10);
     if (!busy(track, at) && !rows.some((r) => gap(r, at) < 30)) cubes.push(box(track.pointAt(at), 0, track.groundAt(at), true));
   };
-  for (const r of track.ramps) gold(r.at + r.length + (r.clear || 0) + 15);
+  for (const r of track.ramps) if (BIG_JUMPS.has(r.type)) gold(r.at + r.length + (r.clear || 0) + 15);
   for (const l of track.loops) gold(l + 45);
   // Side roads get their own rows, sized to the road, so no route is the one with the boxes;
   // and a gold box half way along.
