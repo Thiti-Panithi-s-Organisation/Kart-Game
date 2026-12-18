@@ -22,7 +22,7 @@ export const POWERS = {
   soap: { name: 'Soap Slick', does: 'Drop behind: karts slide about', role: 'attack', color: '#5cc0f0', seconds: 1.2 },
   frosting: { name: 'Frosting Splat', does: 'Splats the screens of everyone ahead', role: 'sight', color: '#f49ac1', seconds: 4 },
   glitter: { name: 'Glitter Bomb', does: 'Blurs the screens of everyone close by', role: 'sight', color: '#b77cff', seconds: 3 },
-  dark: { name: 'Lights Out', does: 'Darkness for everyone ahead', role: 'sight', color: '#3b3552', seconds: 4 },
+  dark: { name: 'Lights Out', does: 'Darkness for the kart just ahead', role: 'sight', color: '#3b3552', seconds: 4 },
   bubble: { name: 'Bubble', does: 'Blocks one hit', role: 'defence', color: '#3aa6c9', seconds: 15 },
   brolly: { name: 'Brolly', does: 'Blocks one thing from behind', role: 'defence', color: '#e8505b', seconds: 8 },
   magnet: { name: 'Magnet Mitt', does: 'Pulls you to the racer ahead', role: 'catchup', color: '#d6334f', seconds: 3 },
@@ -227,10 +227,18 @@ export function useItem(racer, id, race) {
       if (target) things.push({ kind: 'balloon', x: kart.x, z: kart.z, y: kart.y + 2, target: target.id, owner: racer.id, age: 0, life: 6, r: 0.8 });
       break;
     }
-    case 'frosting':
-    case 'dark': {
+    case 'frosting': {
       const mine = race.places.get(racer);
       for (const [r, p] of race.places) if (p < mine && !r.finished) hitKart(r.kart, id, null);
+      break;
+    }
+    case 'dark': {
+      // Only the kart just ahead of you: the nearest place in front that is still racing.
+      const mine = race.places.get(racer);
+      let target = null;
+      let best = 0;
+      for (const [r, p] of race.places) if (p < mine && p > best && !r.finished) { target = r; best = p; }
+      if (target) hitKart(target.kart, 'dark', null);
       break;
     }
     case 'glitter': {
