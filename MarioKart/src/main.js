@@ -285,7 +285,7 @@ function drawScreenHud(h, r, place, everyoneDone) {
   else if (clock < 0.8) big = 'GO!';
   else if (finished) big = racers.length > 1 ? `${ordinal(place)}!` : 'Finished!';
   else if (kart.crash) big = 'Wipeout!';
-  else if (!kart.loop && kart.speed < LOOP_SAFE_SPEED && loopAhead(35, kart)) big = 'Faster!';
+  else if (!kart.loop && kart.speed < LOOP_SAFE_SPEED * Math.sqrt(r.T.loopGravity ?? 1) && loopAhead(35, kart)) big = 'Faster!';
   else if (canyonAhead(kart)) big = 'Faster!';
   if (everyoneDone) big = ''; // the leaderboard says it all
   h.big.textContent = big;

@@ -24,8 +24,6 @@ export const LOOP_SAFE_SPEED = 26; // enter slower than this and you will probab
 const STEP_UP = 0.7; // anything taller than this is a wall, like the back of a ramp
 const KART_RADIUS = 1.1;
 const MIN_DRIFT_SPEED = 12;
-// How fast the wheels follow the stick: lower is lazier. A tap no longer snaps the kart round.
-const STEER_RATE = 7;
 // A drift can turn this much harder than the tyres' grip allows in a normal turn: it is a slide,
 // not magic, so a hairpin still needs braking for even with a drift.
 const DRIFT_GRIP = 1.2;
@@ -92,7 +90,7 @@ export function stepKart(kart, inputGiven, dt, track, T) {
   const { grounded } = kart;
   let jump = 0;
 
-  kart.steer += (input.steer - kart.steer) * ease(STEER_RATE, dt);
+  kart.steer += (input.steer - kart.steer) * ease(T.steerRate ?? 8, dt); // lazier than a snap: a tap no longer flicks the kart round
 
   // --- Power-ups ---
   // What each one does is in powers.js; here the kart lets go of it, and Moon Hop jumps.
@@ -204,7 +202,7 @@ export function stepKart(kart, inputGiven, dt, track, T) {
   // bend, and tight corners need braking for. The whole stick is still used: full lock is always
   // the tightest turn there is at that speed.
   const speed = Math.max(1, Math.abs(kart.speed));
-  const cornerGrip = T.cornerGrip ?? 20;
+  const cornerGrip = T.cornerGrip ?? 23;
   let turnRate;
   if (kart.driftDir) {
     const most = T.driftTurn * 1.55;
@@ -440,7 +438,8 @@ function stepLoop(kart, input, dt, track, T) {
   if (kart.speed > max) kart.speed += (max - kart.speed) * ease(2.5, dt);
   else if (boosting || input.go > 0.1) kart.speed += LOOP_PUSH * (boosting ? 3 : input.go) * dt;
   if (!boosting) kart.speed -= 20 * input.brake * dt;
-  kart.speed -= LOOP_GRAVITY * Math.sin(loop.angle) * dt; // slower going up, faster coming down
+  const g = LOOP_GRAVITY * (T.loopGravity ?? 1); // lighter in a slow class, so its top speed still makes it round
+  kart.speed -= g * Math.sin(loop.angle) * dt; // slower going up, faster coming down
 
   loop.angle += (kart.speed / LOOP_RADIUS) * dt;
   loop.side = clamp(loop.side + kart.steer * 7 * dt, -2.4, 2.4);
@@ -449,7 +448,7 @@ function stepLoop(kart, input, dt, track, T) {
   const road = track.pointAt(loop.at);
 
   // Upside down, the push of going round has to beat gravity. On the way up, just keep moving.
-  const grip = kart.speed ** 2 / LOOP_RADIUS + LOOP_GRAVITY * Math.cos(loop.angle);
+  const grip = kart.speed ** 2 / LOOP_RADIUS + g * Math.cos(loop.angle);
   if (kart.speed < 2 || grip < 0) {
     const along = kart.speed * Math.cos(loop.angle);
     kart.crash = {

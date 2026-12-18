@@ -141,7 +141,7 @@ const pointOn = (route, at) => route.path.pointAt(route.open ? clamp(at, 0, rout
 function safeSpeed(route, T) {
   let best = Infinity;
   const turn = T.turn * 0.9; // a little short of what the kart can do, to keep some in hand
-  const grip = (T.cornerGrip ?? 20) * 0.85;
+  const grip = (T.cornerGrip ?? 23) * 0.85;
   for (let d = 0; d <= 84; d += 7) {
     const a = pointOn(route, route.at + d);
     const b = pointOn(route, route.at + d + 8);

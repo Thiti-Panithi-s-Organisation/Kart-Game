@@ -5,9 +5,10 @@
 export const DEFAULTS = {
   topSpeed: 34,
   accel: 24,
-  turn: 1.5, // normal steering at low speed, radians per second
-  cornerGrip: 20, // how hard the tyres can turn you, metres per second per second: the tightest turn at speed v is v * v / cornerGrip
-  driftTurn: 1.3, // steering while drifting
+  turn: 1.725, // normal steering at low speed, radians per second
+  steerRate: 8, // how fast the wheels follow the stick: higher is snappier
+  cornerGrip: 23, // how hard the tyres can turn you, metres per second per second: the tightest turn at speed v is v * v / cornerGrip
+  driftTurn: 1.5, // steering while drifting
   driftSlide: 0.07, // how far the kart swings wide in a drift
   grip: 16, // how fast sideways sliding dies away: higher = tighter
   hop: 5,
@@ -23,6 +24,7 @@ export const SLIDERS = {
   topSpeed: ['Top speed', 15, 60, 1],
   accel: ['Acceleration', 8, 60, 1],
   turn: ['Steering', 0.6, 2.5, 0.05],
+  steerRate: ['Steering speed', 2, 30, 0.5],
   cornerGrip: ['Cornering grip', 8, 60, 1],
   driftTurn: ['Drift steering', 0.6, 2.5, 0.05],
   driftSlide: ['Drift slide', 0, 0.4, 0.01],
