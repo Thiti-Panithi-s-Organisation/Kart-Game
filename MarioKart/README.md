@@ -85,7 +85,7 @@ the strong ones. Rows of boxes come about every 250 m and are back 2.5 s after s
 | | Soap Slick | Dropped behind: karts slide about for a moment |
 | Sight only | Frosting Splat | Splats the screens of everyone ahead for 4 s (a boost shakes it off sooner) |
 | | Glitter Bomb | Blurs the screens of everyone within 15 m for 3 s |
-| | Lights Out | Everyone ahead drives in the dark for 4 s, with only a headlight |
+| | Lights Out | The kart just ahead of you drives in the dark for 4 s, with only a headlight |
 | Defence | Bubble | Blocks the next hit of any kind |
 | | Brolly | Blocks the next thing that comes from behind, for 8 s |
 | Catch-up | Magnet Mitt | Pulls you towards the racer ahead for 3 s |
