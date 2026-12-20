@@ -176,17 +176,11 @@ export async function attach(device) {
   if (!model) return null;
   if (!device.opened) await device.open();
   const nintendo = device.vendorId === NINTENDO;
-  const cal = saved[key];
-  const pad = {
+  const pad = makePad({
     id: `${model.name} motion (Vendor: ${device.vendorId.toString(16).padStart(4, '0')} Product: ${device.productId.toString(16).padStart(4, '0')})`,
-    name: model.name, kind: model.kind, index: nextIndex++, connected: true, mapping: 'standard', motion: true,
-    buttons: Array.from({ length: 17 }, blank), axes: [0, 0, 0, 0], timestamp: 0,
-    device, key, vendorId: device.vendorId, productId: device.productId,
-    drive: { go: 0, brake: 0, drift: false, use: false, swap: false },
-    tilt: 0, degrees: 0, ready: !!cal, cal: cal ? { ...cal } : null, centre: 0,
-    gravity: null, gyroStep: cal?.k || (nintendo ? GYRO_STEP.joycon : GYRO_STEP.sony),
-    setup: null, lastReport: 0, vibrationActuator: null,
-  };
+    name: model.name, kind: model.kind, key, gyroStep: nintendo ? GYRO_STEP.joycon : GYRO_STEP.sony,
+  });
+  Object.assign(pad, { device, vendorId: device.vendorId, productId: device.productId });
   const read = nintendo ? readNintendo : readSony;
   device.addEventListener('inputreport', (e) => {
     const r = read(model.kind, e.reportId, e.data);
@@ -196,6 +190,19 @@ export async function attach(device) {
   if (nintendo) await startNintendo(device); else await startSony(device);
   if (!pad.ready) calibrate(pad);
   return pad;
+}
+
+// A motion pad, Gamepad-shaped. `known` is the setup for a controller whose sensor directions are
+// known already (feed.js), so it needs none; a setup done on this computer wins over it.
+export function makePad({ id, name, kind, key, gyroStep, known = null }) {
+  const cal = saved[key] || known;
+  return {
+    id, name, kind, key, index: nextIndex++, connected: true, mapping: 'standard', motion: true,
+    buttons: Array.from({ length: 17 }, blank), axes: [0, 0, 0, 0], timestamp: 0,
+    drive: { go: 0, brake: 0, drift: false, use: false, swap: false },
+    tilt: 0, degrees: 0, ready: !!cal, cal: cal ? { ...cal } : null, centre: 0,
+    gravity: null, gyroStep: cal?.k || gyroStep, setup: null, lastReport: 0, vibrationActuator: null,
+  };
 }
 
 // Feeds one report into a pad: buttons, stick, then each motion sample.

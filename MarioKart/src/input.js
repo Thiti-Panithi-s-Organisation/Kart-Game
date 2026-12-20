@@ -6,6 +6,7 @@
 // browser does not recognise can be taught with learn(); a taught one keeps the buttons it was taught.
 
 import { pads as motionPads, sameAsMotion } from './motion.js';
+import './feed.js'; // the phone controller's game feed (Touch Bar Panel)
 
 const KEY = 'kart-pads';
 const DEAD_ZONE = 0.12;
@@ -158,7 +159,9 @@ export function readInput(slot = 0, { driving = false } = {}) {
   if (pad.motion && driving) {
     // Tilt steers; the stick and d-pad do nothing in a race. Buttons drive.
     const d = pad.drive;
-    out.steer = Math.max(-1, Math.min(1, out.steer + pad.tilt));
+    // A phone sending no motion steers with its stick.
+    const stickX = Math.abs(pad.axes[0]) < DEAD_ZONE ? 0 : pad.axes[0];
+    out.steer = Math.max(-1, Math.min(1, out.steer + (pad.hasMotion === false ? stickX : pad.tilt)));
     out.go = Math.max(out.go, d.go);
     out.brake = Math.max(out.brake, d.brake);
     out.hop = out.hop || d.drift;

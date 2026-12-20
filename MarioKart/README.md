@@ -77,7 +77,14 @@ turn is full lock, and whatever angle you hold while the lights count down becom
 **Set up tilt again** redoes the setup. On a sideways Joy-Con the right-hand button goes, the bottom one
 brakes, **SR** hops and drifts, **SL** uses a power-up, and + or - swaps.
 
-Tilt needs **Chrome or Edge on a computer**: the game reads the controller's motion sensors over
+**Phone controller (Touch Bar Panel).** The phone controller app works in **every browser**: Touch
+Bar Panel sends its game feed to the page over a WebSocket on this Mac (ws://127.0.0.1:47331), and
+the game picks it up by itself (`src/feed.js`). Hold the phone like a steering wheel and tilt it; no
+setup is needed. A goes, B brakes, LB or RB uses a power-up, LT or RT hops and drifts, and Back or
+Start swaps. Set the browser's profile in Touch Bar Panel to **Game feed only**, so the phone doesn't
+also press keys. With motion turned off on the phone, its stick steers.
+
+Tilt for a real Joy-Con, Pro Controller or PS pad needs **Chrome or Edge on a computer**: the game reads the controller's motion sensors over
 WebHID, which Safari and Firefox do not have (and no browser's gamepad support passes motion on).
 There, and with any controller without motion sensors, the stick steers. The code is in
 `src/motion.js`.
