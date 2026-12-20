@@ -13,6 +13,13 @@ const GLIDE_HEIGHT = 1.2;
 const GLIDE_GRAVITY = 16;
 const GLIDE_FALL = 4; // gentle falling speed with the wings open
 const DIVE_FALL = 13; // falling speed while holding brake
+// Air drag on the wings, as a share of top speed per second at top speed. It grows with the square
+// of speed, like real drag, so a fast glide bleeds speed quickly and a slow one hardly at all.
+const AIR_DRAG = 0.22;
+// Falling pays for flying: a normal glide's sink gives back this much (same units), so a long glide
+// settles at about 70% of top speed (sqrt(FALL_PUSH / AIR_DRAG)). A dive falls 3x faster, so it
+// gains speed back, up to the wings' top speed. Still climbing gives nothing back.
+const FALL_PUSH = 0.108;
 const MAX_LAUNCH = 14;
 // Loops: climbing costs speed, and at the top only speed keeps you on.
 const LOOP_GRAVITY = 15;
@@ -179,8 +186,15 @@ export function stepKart(kart, inputGiven, dt, track, T) {
   if (active.lift > 0) max *= 0.6;
 
   if (kart.gliding && !boosting) {
-    // Most wings just keep your speed, and some add to it. Brake dives instead, see below.
-    if ((T.airSpeed ?? 1) > 1 && kart.speed < max) kart.speed = Math.min(max, kart.speed + T.accel * 0.5 * dt);
+    // No engine in the air: drag slows the wings, and only height turns back into speed.
+    // Brake dives (see below): it trades height for speed. Better wings (airSpeed) have less drag.
+    if (kart.speed > 0) {
+      const u = kart.speed / T.topSpeed;
+      const rush = Math.max(1, kart.speed / 34);
+      const sink = Math.max(0, -kart.vy) / (rush * GLIDE_FALL * (T.airFall ?? 1));
+      const pull = FALL_PUSH * Math.min(sink, DIVE_FALL / GLIDE_FALL) - AIR_DRAG * u * u / (T.airSpeed ?? 1);
+      kart.speed = Math.max(0, kart.speed + pull * T.topSpeed * dt);
+    }
   } else if (input.brake > 0.1 && !boosting) {
     if (kart.speed > 0) kart.speed -= 42 * (T.brake ?? 1) * input.brake * dt;
     else kart.speed = Math.max(-T.topSpeed * 0.3, kart.speed - 16 * input.brake * dt);
