@@ -52,7 +52,7 @@ function startRace(map) {
   laps = lapsFor(track.length);
   // Each map keeps a record per engine class. v2: the roads got wider and the hairpins came in,
   // so records from before do not compare.
-  bestKey = `kart-best-v2-${map.id}-${menu.engineClass.id}`;
+  bestKey = `kart-best-v3-${map.id}-${menu.engineClass.id}`;
   best = Number(localStorage.getItem(bestKey)) || 0;
   scene.load(track, cubes, map.biome);
   // Every race from the menus starts on the normal numbers; slider play lasts one race.
