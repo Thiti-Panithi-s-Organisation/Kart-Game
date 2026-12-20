@@ -1,5 +1,5 @@
 // Finds places where a kart can fly from one part of a map to a much later part, skipping road.
-// Run: node MarioKart/tools/skips.mjs [mapId] [--all]
+// Run: node MarioKart/tools/skips.mjs [mapId] [--all] [--class=club|pro|hyper]
 //
 // From every spot on the road (every STEP_M metres) a kart drives up to the spot at boost speed,
 // then turns to a set of headings, hops and air-jumps at the top, and glides until it lands.
@@ -11,15 +11,16 @@ const { BUILT_IN } = await import('../src/maps.js');
 const { createTrack } = await import('../src/track.js');
 const { createKart, stepKart } = await import('../src/kart.js');
 const { DEFAULTS } = await import('../src/tuning.js');
+const { classById, classTune } = await import('../src/classes.js');
 
 const DT = 1 / 60;
 const STEP_M = 20; // metres between launch spots
 const RUN_UP = 50; // metres driven along the road before each launch
 const TURNS = [-80, -60, -40, -20, 0, 20, 40, 60, 80].map((d) => (d * Math.PI) / 180);
 const ALLOWED = 300; // a skip shorter than this is a fair air-jump shortcut (Champ: those stay legal)
-const T = { ...DEFAULTS };
-
 const args = process.argv.slice(2);
+const classArg = args.find((a) => a.startsWith('--class='));
+const T = classTune(DEFAULTS, classById(classArg ? classArg.slice(8) : 'pro'));
 const only = args.find((a) => !a.startsWith('--'));
 const showAll = args.includes('--all');
 
