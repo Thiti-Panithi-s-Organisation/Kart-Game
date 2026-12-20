@@ -58,11 +58,20 @@ on the driver screen. The models and moves are in `src/driver.js`: `buildCharact
 on its own for the picker, `buildSeated` puts one in a kart. `src/face.js` draws any driver's face
 flat on a canvas, for the minimap and player tags.
 
+## Controller
+
+One Joy-Con's worth of buttons is enough. The **stick drives**: push it any way but back to go
+(flat sideways still goes full speed), pull it back to brake. **L or R** uses a power-up, **ZL or
+ZR** hops and drifts, and **+ or -** swaps the two power-ups (+ starts a race from the menus but
+never restarts one). On the menus the stick only
+moves the cursor and the bottom/right buttons confirm and go back. A controller taught with
+**Teach buttons** keeps its old taught layout.
+
 ## Power-ups
 
 Drive through a mystery box to get a power-up. You carry **two**: the big slot is used next
-(E, / for the second keyboard player, or the left controller button) and the small one moves up
-after it. **Swap** trades them round (F, the full stop key, or the top controller button). A box
+(E, / for the second keyboard player, or L/R on a controller) and the small one moves up after it.
+**Swap** trades them round (F, the full stop key, or + / - on a controller). A box
 only fills an empty slot, so with both full you drive through and it stays for whoever is next.
 
 What a box gives depends on your place: the leaders get defence and small boosts, the middle of

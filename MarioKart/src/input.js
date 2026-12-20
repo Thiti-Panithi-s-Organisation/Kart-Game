@@ -1,18 +1,28 @@
 // Turns a controller or the keyboard into { steer, go, brake, hop, drift, use, swap }.
-// On the keyboard hop and drift are separate keys; on a controller one button does both.
-// Controllers the browser does not recognise can be taught with learn().
+// On the keyboard hop and drift are separate keys. A controller needs no more buttons than a
+// Joy-Con: the stick drives (push to go, pull back to brake), L or R uses a power-up, ZL or ZR hops
+// and drifts, and + or - swaps the two power-ups. Controllers the browser does not
+// recognise can be taught with learn(); a taught controller keeps the buttons it was taught.
 
 const KEY = 'kart-pads';
 const DEAD_ZONE = 0.12;
 
+// The browser's standard layout by position: 0 bottom, 1 right, 2 left, 3 top face button,
+// 4 L, 5 R, 6 ZL, 7 ZR, 8 minus, 9 plus. Bottom and right still go and brake, and confirm and go
+// back on the menus.
 const STANDARD = {
   steer: [{ axis: 0, rest: 0, sign: 1 }],
-  go: [{ button: 0 }, { button: 7 }],
-  brake: [{ button: 1 }, { button: 6 }],
-  drift: [{ button: 5 }, { button: 4 }],
-  use: [{ button: 2 }],
-  swap: [{ button: 3 }], // trades your two power-ups round
+  throttle: { axis: 1, rest: 0, sign: -1 }, // stick up is go
+  go: [{ button: 0 }],
+  brake: [{ button: 1 }],
+  drift: [{ button: 6 }, { button: 7 }], // ZL and ZR hop and drift
+  use: [{ button: 4 }, { button: 5 }], // L and R use a power-up
+  swap: [{ button: 8 }, { button: 9 }], // - and + trade your two power-ups round
 };
+
+// Stick pulled back further than this (of its full reach) brakes; anywhere else pushed out goes.
+// So steering hard with the stick flat sideways keeps full speed.
+const BRAKE_PULL = 0.55;
 
 export const LEARN_STEPS = [
   ['steer', 'Push the stick all the way RIGHT'],
@@ -112,7 +122,9 @@ const strongest = (pad, list) => Math.max(0, ...list.map((b) => read(pad, b)));
 
 // The controls of the player in seat `slot`: { steer, go, brake, hop, drift, use, swap, restart }.
 // R and Enter restart for everybody, so they count for player 1 only (or anybody, slot -1).
-export function readInput(slot = 0) {
+// driving: true in a race. On the menus the stick only moves the cursor, so pushing it up or down
+// never confirms or goes back; A and B do.
+export function readInput(slot = 0, { driving = false } = {}) {
   const seat = seatOf(slot) || {};
   const k = KEYS[seat.keys];
   const down = (name) => !!k && k[name].some((c) => keys.has(c));
@@ -132,25 +144,32 @@ export function readInput(slot = 0) {
   if (learning && slot <= 0) { updateLearning(pad); return { ...out, steer: 0, go: 0, brake: 0, hop: false, drift: false, use: false, swap: false }; }
 
   const map = mapFor(pad);
-  let stick = read(pad, map.steer[0]);
-  const size = Math.abs(stick);
+  const raw = read(pad, map.steer[0]);
   // Ignore tiny stick wobble, and be gentle near the middle for small corrections.
-  stick = size < DEAD_ZONE ? 0 : Math.sign(stick) * Math.min(1, (size - DEAD_ZONE) / (0.95 - DEAD_ZONE)) ** 1.3;
+  const size = Math.abs(raw);
+  const stick = size < DEAD_ZONE ? 0 : Math.sign(raw) * Math.min(1, (size - DEAD_ZONE) / (0.95 - DEAD_ZONE)) ** 1.3;
+  out.steer = Math.max(-1, Math.min(1, out.steer + stick));
   if (pad.mapping === 'standard') {
-    stick += (pad.buttons[15]?.value ?? 0) - (pad.buttons[14]?.value ?? 0);
+    out.steer = Math.max(-1, Math.min(1, out.steer + (pad.buttons[15]?.value ?? 0) - (pad.buttons[14]?.value ?? 0)));
+    // Plus starts a race from the menus; in a race it swaps power-ups instead of restarting.
     const start = !!pad.buttons[9]?.pressed;
-    if (start && !startWasDown.get(pad.index)) out.restart = true;
+    if (!driving && start && !startWasDown.get(pad.index)) out.restart = true;
     startWasDown.set(pad.index, start);
   }
-  out.steer = Math.max(-1, Math.min(1, out.steer + stick));
   out.go = Math.max(out.go, Math.min(1, strongest(pad, map.go)));
   out.brake = Math.max(out.brake, Math.min(1, strongest(pad, map.brake)));
+  if (driving && map.throttle) {
+    const pull = read(pad, map.throttle); // 1 = pushed up, -1 = pulled back
+    const reach = Math.min(1, Math.hypot(raw, pull));
+    if (-pull > BRAKE_PULL) out.brake = Math.max(out.brake, Math.min(1, (-pull - BRAKE_PULL) / (0.95 - BRAKE_PULL)));
+    else if (reach > DEAD_ZONE) out.go = Math.max(out.go, Math.min(1, (reach - DEAD_ZONE) / (0.5 - DEAD_ZONE)));
+  }
   const shoulder = strongest(pad, map.drift) > 0.4;
   out.hop = out.hop || shoulder;
   out.drift = out.drift || shoulder;
-  // Controllers taught before power-ups existed have no button for this yet.
+  // Controllers taught before power-ups existed have no button for these yet.
   out.use = out.use || strongest(pad, map.use || []) > 0.4;
-  out.swap = out.swap || strongest(pad, map.swap || []) > 0.4;
+  out.swap = out.swap || (driving || !map.throttle ? strongest(pad, map.swap || []) > 0.4 : false);
   return out;
 }
 
