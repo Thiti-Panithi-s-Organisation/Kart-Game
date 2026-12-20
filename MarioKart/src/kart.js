@@ -15,11 +15,17 @@ const GLIDE_FALL = 4; // gentle falling speed with the wings open
 const DIVE_FALL = 13; // falling speed while holding brake
 // Air drag on the wings, as a share of top speed per second at top speed. It grows with the square
 // of speed, like real drag, so a fast glide bleeds speed quickly and a slow one hardly at all.
-const AIR_DRAG = 0.22;
+// Champ: long glides should not be a bad choice, so the drag is gentle.
+const AIR_DRAG = 0.1;
 // Falling pays for flying: a normal glide's sink gives back this much (same units), so a long glide
-// settles at about 70% of top speed (sqrt(FALL_PUSH / AIR_DRAG)). A dive falls 3x faster, so it
+// settles at about 88% of top speed (sqrt(FALL_PUSH / AIR_DRAG)). A dive falls 3x faster, so it
 // gains speed back, up to the wings' top speed. Still climbing gives nothing back.
-const FALL_PUSH = 0.108;
+const FALL_PUSH = 0.0774;
+// Every jump (a hop, an air jump) kicks you forwards a little: this share of top speed. It can push
+// you a little past your top speed, which then eases away, so hopping all the time gains almost nothing.
+const JUMP_KICK = 0.04;
+const KICK_CAP = 1.05;
+const KICK_EVERY = 1; // seconds: one kick at most this often, so hopping non-stop is not a second engine
 const MAX_LAUNCH = 14;
 // Loops: climbing costs speed, and at the top only speed keeps you on.
 const LOOP_GRAVITY = 15;
@@ -67,6 +73,7 @@ export function createKart(track) {
     boost: 0, // seconds of boost left
     hopHeld: false,
     airJumps: 0, // jumps left before touching the ground again
+    kickWait: 0, // seconds until a jump can kick you forwards again
     useHeld: false,
     items: [], // the power-ups being carried, front first: [{ id, uses }] (powers.js)
     active: {}, // seconds left of each power or hit on this kart, by name (powers.js)
@@ -206,6 +213,11 @@ export function stepKart(kart, inputGiven, dt, track, T) {
   } else {
     kart.speed *= Math.exp(-0.9 * dt);
     if (Math.abs(kart.speed) < 0.15) kart.speed = 0;
+  }
+  kart.kickWait = Math.max(0, (kart.kickWait ?? 0) - dt);
+  if (jump && kart.speed > 0 && kart.kickWait === 0) {
+    kart.kickWait = KICK_EVERY;
+    kart.speed = Math.max(kart.speed, Math.min(max * KICK_CAP, kart.speed + JUMP_KICK * T.topSpeed));
   }
   // Too fast for this surface: ease down instead of snapping.
   if (kart.speed > max) kart.speed += (max - kart.speed) * ease(2.5, dt);

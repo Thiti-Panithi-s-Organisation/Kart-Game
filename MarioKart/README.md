@@ -20,8 +20,9 @@ boost, air and off-road. The bars show your racer's totals; point at a part to s
 change (striped green for a gain, red for a loss). The same points decide how the kart drives.
 
 In the air there is no engine: once the wings open, drag slows you down (harder the faster you go),
-so a long glide settles at about 70% of top speed. Brake to dive: falling faster turns height back
-into speed, up to the glider's top speed. Better gliders (more air points) have less drag.
+so a long glide settles at about 88% of top speed. Brake to dive: falling faster turns height back
+into speed, up to the glider's top speed. Better gliders (more air points) have less drag. Every
+jump (a hop or an air jump) kicks you forwards a little, at most once a second.
 
 ## Your driver
 
