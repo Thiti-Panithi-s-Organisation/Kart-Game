@@ -69,6 +69,19 @@ export function maxTuning() {
   Object.assign(tuning, best());
 }
 
+// Split screen (two or more players on this computer) starts with only the steering sliders at the
+// top: how sharp you can turn, how fast the wheels follow, how hard the tyres can corner (which caps
+// turning at speed), and drift steering. Speed, boost and the rest stay normal.
+const STEERING = ['turn', 'steerRate', 'cornerGrip', 'driftTurn'];
+
+export function maxSteering() {
+  for (const key of STEERING) tuning[key] = SLIDERS[key][2];
+}
+
+export function isSteeringOnlyMaxed() {
+  return Object.keys(DEFAULTS).every((k) => tuning[k] === (STEERING.includes(k) ? SLIDERS[k][2] : DEFAULTS[k]));
+}
+
 export function resetTuning() {
   Object.assign(tuning, DEFAULTS);
 }
