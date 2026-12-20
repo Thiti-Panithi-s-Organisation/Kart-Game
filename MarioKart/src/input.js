@@ -1,31 +1,28 @@
 // Turns a controller or the keyboard into { steer, go, brake, hop, drift, use, swap }.
 // On the keyboard hop and drift are separate keys. A controller needs no more buttons than a
-// Joy-Con: the stick drives (push to go, pull back to brake), L/R/ZL/ZR use a power-up when let go,
-// and L or R held while turning hops into a drift instead. Controllers the browser does not
+// Joy-Con: the stick drives (push to go, pull back to brake), L or R uses a power-up, ZL or ZR hops
+// and drifts, and + or - swaps the two power-ups. Controllers the browser does not
 // recognise can be taught with learn(); a taught controller keeps the buttons it was taught.
 
 const KEY = 'kart-pads';
 const DEAD_ZONE = 0.12;
 
 // The browser's standard layout by position: 0 bottom, 1 right, 2 left, 3 top face button,
-// 4 L, 5 R, 6 ZL, 7 ZR. Bottom and right still go and brake, and confirm and go back on the menus.
+// 4 L, 5 R, 6 ZL, 7 ZR, 8 minus, 9 plus. Bottom and right still go and brake, and confirm and go
+// back on the menus.
 const STANDARD = {
   steer: [{ axis: 0, rest: 0, sign: 1 }],
   throttle: { axis: 1, rest: 0, sign: -1 }, // stick up is go
   go: [{ button: 0 }],
   brake: [{ button: 1 }],
-  drift: [{ button: 4 }, { button: 5 }], // L and R: drift when turning, else a power-up
-  use: [{ button: 6 }, { button: 7 }], // ZL and ZR: always a power-up
-  swap: [{ button: 2 }, { button: 3 }], // trades your two power-ups round
+  drift: [{ button: 6 }, { button: 7 }], // ZL and ZR hop and drift
+  use: [{ button: 4 }, { button: 5 }], // L and R use a power-up
+  swap: [{ button: 8 }, { button: 9 }], // - and + trade your two power-ups round
 };
 
 // Stick pulled back further than this (of its full reach) brakes; anywhere else pushed out goes.
 // So steering hard with the stick flat sideways keeps full speed.
 const BRAKE_PULL = 0.55;
-// How far the steering has to move (after the dead zone) to count as a turn for L/R.
-const TURN = 0.35;
-// A use is held this long so a frame with no physics step (fast screens) cannot lose it.
-const USE_HOLD_MS = 60;
 
 export const LEARN_STEPS = [
   ['steer', 'Push the stick all the way RIGHT'],
@@ -148,74 +145,32 @@ export function readInput(slot = 0, { driving = false } = {}) {
 
   const map = mapFor(pad);
   const raw = read(pad, map.steer[0]);
-  let stick = curve(raw);
+  // Ignore tiny stick wobble, and be gentle near the middle for small corrections.
+  const size = Math.abs(raw);
+  const stick = size < DEAD_ZONE ? 0 : Math.sign(raw) * Math.min(1, (size - DEAD_ZONE) / (0.95 - DEAD_ZONE)) ** 1.3;
+  out.steer = Math.max(-1, Math.min(1, out.steer + stick));
   if (pad.mapping === 'standard') {
-    stick += (pad.buttons[15]?.value ?? 0) - (pad.buttons[14]?.value ?? 0);
+    out.steer = Math.max(-1, Math.min(1, out.steer + (pad.buttons[15]?.value ?? 0) - (pad.buttons[14]?.value ?? 0)));
+    // Plus starts a race from the menus; in a race it swaps power-ups instead of restarting.
     const start = !!pad.buttons[9]?.pressed;
-    if (start && !startWasDown.get(pad.index)) out.restart = true;
+    if (!driving && start && !startWasDown.get(pad.index)) out.restart = true;
     startWasDown.set(pad.index, start);
   }
-  out.steer = Math.max(-1, Math.min(1, out.steer + stick));
   out.go = Math.max(out.go, Math.min(1, strongest(pad, map.go)));
   out.brake = Math.max(out.brake, Math.min(1, strongest(pad, map.brake)));
-  out.swap = out.swap || strongest(pad, map.swap || []) > 0.4;
-
-  if (!map.throttle) {
-    // A taught controller: one shoulder button hops and drifts, another uses a power-up.
-    const shoulder = strongest(pad, map.drift) > 0.4;
-    out.hop = out.hop || shoulder;
-    out.drift = out.drift || shoulder;
-    // Controllers taught before power-ups existed have no button for this yet.
-    out.use = out.use || strongest(pad, map.use || []) > 0.4;
-    return out;
-  }
-
-  if (driving) {
+  if (driving && map.throttle) {
     const pull = read(pad, map.throttle); // 1 = pushed up, -1 = pulled back
     const reach = Math.min(1, Math.hypot(raw, pull));
     if (-pull > BRAKE_PULL) out.brake = Math.max(out.brake, Math.min(1, (-pull - BRAKE_PULL) / (0.95 - BRAKE_PULL)));
     else if (reach > DEAD_ZONE) out.go = Math.max(out.go, Math.min(1, (reach - DEAD_ZONE) / (0.5 - DEAD_ZONE)));
   }
-
-  const sh = shoulders(pad, map, out.steer, driving);
-  out.hop = out.hop || sh.drift;
-  out.drift = out.drift || sh.drift;
-  out.use = out.use || sh.use;
+  const shoulder = strongest(pad, map.drift) > 0.4;
+  out.hop = out.hop || shoulder;
+  out.drift = out.drift || shoulder;
+  // Controllers taught before power-ups existed have no button for these yet.
+  out.use = out.use || strongest(pad, map.use || []) > 0.4;
+  out.swap = out.swap || (driving || !map.throttle ? strongest(pad, map.swap || []) > 0.4 : false);
   return out;
-}
-
-// Ignore tiny stick wobble, and be gentle near the middle for small corrections.
-function curve(v) {
-  const size = Math.abs(v);
-  return size < DEAD_ZONE ? 0 : Math.sign(v) * Math.min(1, (size - DEAD_ZONE) / (0.95 - DEAD_ZONE)) ** 1.3;
-}
-
-// L, R, ZL and ZR all use a power-up when let go. L and R also drift, so for them a press counts as
-// a power-up only if the kart was not turned while it was held: turning (or already turning when it
-// went down) starts a drift that lasts while it is held, and letting go then cashes the drift in
-// instead of using anything. ZL and ZR never drift, so they always use on release.
-const shoulderState = new Map(); // by controller index
-function shoulders(pad, map, steer, driving) {
-  let st = shoulderState.get(pad.index);
-  if (!st) shoulderState.set(pad.index, st = { held: new Map(), drifting: false, useUntil: 0 });
-  const now = performance.now();
-  const driftButtons = map.drift.map((b) => b.button);
-  for (const b of [...map.drift, ...map.use]) {
-    const down = (pad.buttons[b.button]?.value ?? 0) > 0.4;
-    const press = st.held.get(b.button);
-    if (down && !press) st.held.set(b.button, { steer, spent: false });
-    else if (!down && press) {
-      st.held.delete(b.button);
-      if (!press.spent && driving) st.useUntil = now + USE_HOLD_MS;
-    }
-  }
-  const lr = [...st.held].filter(([button]) => driftButtons.includes(button)).map(([, p]) => p);
-  if (!lr.length) st.drifting = false;
-  else if (lr.some((p) => p.spent || Math.abs(steer) > TURN || Math.abs(steer - p.steer) > TURN)) {
-    st.drifting = true;
-    for (const p of lr) p.spent = true;
-  }
-  return { drift: driving && st.drifting, use: now < st.useUntil };
 }
 
 export function rumble(strength, ms, slot = 0) {
