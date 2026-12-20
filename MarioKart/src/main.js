@@ -56,9 +56,7 @@ function startRace(map) {
   best = Number(localStorage.getItem(bestKey)) || 0;
   scene.load(track, cubes, map.biome);
   // Every race from the menus starts on the normal numbers; slider play lasts one race.
-  // Split screen (two or more players here) starts maxed out instead. 0 still goes back to normal.
   resetTuning();
-  if (menu.players.list.length > 1) maxTuning();
   drawSliders();
   // Everyone on this computer, one screen each.
   locals = menu.players.list.map((p, seat) => {
@@ -179,9 +177,8 @@ function feel(r, events, got) {
 
 function countLap(r) {
   if (r.finished || r.kart.travel < r.lap * track.length) return;
-  // The best lap on this computer: any player sitting at it can set it, but not with a tuned or
-  // maxed-out kart, so a record is always one you can beat on the normal numbers.
-  if (r.control === 'local' && !isTuned() && !r.build.maxed && (!best || r.lapTime < best)) {
+  // The best lap on this computer: any player sitting at it can set it.
+  if (r.control === 'local' && (!best || r.lapTime < best)) {
     best = r.lapTime;
     localStorage.setItem(bestKey, String(best));
   }
