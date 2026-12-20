@@ -3,7 +3,7 @@
 import { createTrack } from './track.js';
 import { stepKart, driftTier, LOOP_SAFE_SPEED } from './kart.js';
 import { readInput, keyPressed, getPad, rumble, learn, stopLearning, forgetPad } from './input.js';
-import { tuning, DEFAULTS, SLIDERS, resetTuning, isTuned, isMaxed, maxTuning, maxSteering, isSteeringOnlyMaxed } from './tuning.js';
+import { tuning, DEFAULTS, SLIDERS, resetTuning, isTuned, isMaxed, maxTuning, splitScreenSteering, isSplitScreenSteering } from './tuning.js';
 import { createScene, layout } from './scene.js';
 import { createMenu } from './menu.js';
 import { tuneFor } from './garage.js';
@@ -56,9 +56,9 @@ function startRace(map) {
   best = Number(localStorage.getItem(bestKey)) || 0;
   scene.load(track, cubes, map.biome);
   // Every race from the menus starts on the normal numbers; slider play lasts one race.
-  // Split screen (two or more players here) starts with the steering maxed, the rest normal.
+  // Split screen (two or more players here) starts with the steering 30% sharper, the rest normal.
   resetTuning();
-  if (menu.players.list.length > 1) maxSteering();
+  if (menu.players.list.length > 1) splitScreenSteering();
   drawSliders();
   // Everyone on this computer, one screen each.
   locals = menu.players.list.map((p, seat) => {
@@ -317,7 +317,7 @@ function drawSliders() {
 function showTuned() {
   $('tuned').hidden = !isTuned();
   $('tuned').textContent = isMaxed() ? 'Maxed-out kart: 0 to go back to normal'
-    : isSteeringOnlyMaxed() ? 'Split screen: steering maxed (T to change)'
+    : isSplitScreenSteering() ? 'Split screen: steering +30% (T to change)'
     : 'Tuned kart: T to change, or Back to normal';
 }
 
