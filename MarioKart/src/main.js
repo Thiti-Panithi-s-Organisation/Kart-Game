@@ -379,7 +379,7 @@ function frame(now) {
     return;
   }
   if (mapsPressed) { openMenu(); return; }
-  const inputs = locals.map((r) => readInput(r.seat));
+  const inputs = locals.map((r) => readInput(r.seat, { driving: true }));
   if (inputs.some((i) => i.restart)) restart();
 
   owed += dt;
