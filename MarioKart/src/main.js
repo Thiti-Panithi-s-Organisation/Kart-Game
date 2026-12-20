@@ -3,7 +3,7 @@
 import { createTrack } from './track.js';
 import { stepKart, driftTier, LOOP_SAFE_SPEED } from './kart.js';
 import { readInput, keyPressed, getPad, rumble, learn, stopLearning, forgetPad } from './input.js';
-import { tuning, SLIDERS, resetTuning, isTuned } from './tuning.js';
+import { tuning, DEFAULTS, SLIDERS, resetTuning, isTuned, isMaxed, maxTuning } from './tuning.js';
 import { createScene, layout } from './scene.js';
 import { createMenu } from './menu.js';
 import { tuneFor } from './garage.js';
@@ -314,6 +314,13 @@ function drawSliders() {
 // While the sliders are off normal, say so, and how to get back.
 function showTuned() {
   $('tuned').hidden = !isTuned();
+  $('tuned').textContent = isMaxed() ? 'Maxed-out kart: 0 to go back to normal' : 'Tuned kart: T to change, or Back to normal';
+}
+
+// 0 in a race: every slider to its best, or back to normal if they already are.
+function toggleMaxTuning() {
+  if (isMaxed()) resetTuning(); else maxTuning();
+  drawSliders();
 }
 
 function toggle(id) {
@@ -360,6 +367,8 @@ function frame(now) {
   last = now;
 
   if (keyPressed('KeyT') && document.body.classList.contains('racing')) toggle('tune');
+  const zero = keyPressed('Digit0') + keyPressed('Numpad0') > 0; // both read, so neither is left waiting
+  if (zero && document.body.classList.contains('racing')) toggleMaxTuning();
   if (keyPressed('KeyC')) toggle('controller');
   if (keyPressed('KeyG')) toggleGraphics();
   drawPadTest();
@@ -374,7 +383,8 @@ function frame(now) {
   if (inputs.some((i) => i.restart)) restart();
 
   owed += dt;
-  for (const r of racers) r.T = classTune(tuneFor(tuning, r.build), menu.engineClass);
+  // The sliders (and 0 to max them) tune the players' karts. Computer karts keep the normal numbers.
+  for (const r of racers) r.T = classTune(tuneFor(r.control === 'local' ? tuning : DEFAULTS, r.build), menu.engineClass);
   while (owed >= STEP) {
     step(inputs);
     owed -= STEP;
