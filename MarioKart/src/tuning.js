@@ -50,6 +50,22 @@ export function isTuned() {
   return Object.keys(DEFAULTS).some((k) => tuning[k] !== DEFAULTS[k]);
 }
 
+// Press 0 in a race: every slider to its best. That is the top of the slider, except Drift slide,
+// where less is better (no swinging wide), and Camera distance, which is a view, not a stat.
+const BEST_IS_LOW = ['driftSlide'];
+const NOT_A_STAT = ['camDistance'];
+const best = () => Object.fromEntries(Object.entries(SLIDERS)
+  .filter(([key]) => !NOT_A_STAT.includes(key))
+  .map(([key, [, min, max]]) => [key, BEST_IS_LOW.includes(key) ? min : max]));
+
+export function isMaxed() {
+  return Object.entries(best()).every(([key, v]) => tuning[key] === v);
+}
+
+export function maxTuning() {
+  Object.assign(tuning, best());
+}
+
 export function resetTuning() {
   Object.assign(tuning, DEFAULTS);
 }
