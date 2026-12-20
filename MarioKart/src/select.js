@@ -14,7 +14,7 @@
 import { createShowroom } from './racer.js';
 import { PARTS, STATS, totals, statBar, ids } from './garage.js';
 import { LOOK_OPTIONS, NAME_LENGTH, cleanName, randomName, randomLook } from './character.js';
-import { readInput, startClaiming, claimPressed, describeSeat } from './input.js';
+import { readInput, startClaiming, claimPressed, describeSeat, keyPressed } from './input.js';
 import { MAX_PLAYERS, PLAYER_COLORS, lookOf } from './players.js';
 import { ROSTER, CUSTOM, CUSTOM_ID, characterById, say } from './roster.js';
 import { colorHex } from './character.js';
@@ -218,6 +218,7 @@ export function createSelect(players, onDone) {
     $('selectTitle').textContent = which === 'driver' ? 'Choose your driver' : 'Choose your ride';
     $('selectView').dataset.players = players.count;
     const rows = which === 'driver' ? DRIVER_ROWS : VEHICLE_ROWS;
+    keyPressed('KeyZ'); // a Z pressed earlier, like in the race, does not count
     panels = players.list.map((p, i) => makePanel(p, i, rows));
     $('panels').replaceChildren(...panels.map((pn) => pn.el));
     panels.forEach(refresh);
@@ -388,6 +389,9 @@ export function createSelect(players, onDone) {
     if (stage === 'vehicle') {
       const sum = totals(p.build);
       pn.stats.replaceChildren(...STATS.map((s) => statBar(s.name, sum[s.id])));
+      if (p.build.maxed) {
+        pn.stats.prepend(Object.assign(document.createElement('div'), { className: 'maxed', textContent: 'Maxed out! Press Z to go back to normal' }));
+      }
     } else pn.stats.replaceChildren();
     pn.el.classList.toggle('isReady', pn.ready);
     pn.readyButton.textContent = pn.ready ? 'Ready!' : 'Ready';
@@ -409,7 +413,23 @@ export function createSelect(players, onDone) {
     else { claiming = false; showTitle(); }
   }
 
+  // Z on the vehicle screen: every stat to the top, or back to what the parts give.
+  // It goes to the keyboard players; with nobody on the keyboard, to player 1.
+  function toggleMaxed() {
+    const open = panels.filter((pn) => !pn.ready);
+    const keyboard = open.filter((pn) => pn.player.seat?.keys);
+    const who = keyboard.length ? keyboard : open.filter((pn) => pn.slot === 0);
+    for (const pn of who) {
+      const { maxed, ...build } = pn.player.build;
+      pn.player.build = maxed ? build : { ...build, maxed: true };
+      refresh(pn);
+    }
+    if (who.length) players.save();
+  }
+
   function updatePanels(dt) {
+    const typing = document.activeElement?.matches?.('input[type=text]');
+    if (stage === 'vehicle' && keyPressed('KeyZ') && !typing) toggleMaxed();
     for (const pn of panels) {
       pn.view.draw(dt);
       const input = readInput(pn.slot);

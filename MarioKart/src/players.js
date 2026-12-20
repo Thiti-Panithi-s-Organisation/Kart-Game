@@ -24,9 +24,11 @@ try { saved = JSON.parse(localStorage.getItem(KEY)) || []; } catch { /* start fr
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const randomBuild = () => Object.fromEntries(KINDS.map(({ kind }) => [kind, pick(PARTS[kind])]));
-const buildFrom = (ids = {}) => Object.fromEntries(KINDS.map(({ kind }) =>
-  [kind, PARTS[kind].find((p) => p.id === ids[kind]) || PARTS[kind][0]]));
-const idsOf = (build) => Object.fromEntries(KINDS.map(({ kind }) => [kind, build[kind].id]));
+const buildFrom = (ids = {}) => ({
+  ...Object.fromEntries(KINDS.map(({ kind }) => [kind, PARTS[kind].find((p) => p.id === ids[kind]) || PARTS[kind][0]])),
+  ...(ids.maxed ? { maxed: true } : {}),
+});
+const idsOf = (build) => ({ ...Object.fromEntries(KINDS.map(({ kind }) => [kind, build[kind].id])), maxed: !!build.maxed });
 
 const SOLO = { keys: 'all', pad: 'rest' };
 

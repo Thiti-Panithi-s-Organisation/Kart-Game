@@ -59,8 +59,12 @@ export const PARTS = {
 
 const EXTRAS = { airFall: 1, airTurn: 1, airSpeed: 1, driftCharge: 1, brake: 1, cornerLoss: 1 };
 
+// The most points a stat can have. A maxed-out build (Z on the vehicle screen) has this on every stat.
+export const MAX_POINTS = 6;
+
 // A racer's total points on each stat.
 export function totals(choice) {
+  if (choice.maxed) return Object.fromEntries(STATS.map((s) => [s.id, MAX_POINTS]));
   const sum = Object.fromEntries(STATS.map((s) => [s.id, 0]));
   for (const { kind } of KINDS) {
     for (const [id, points] of Object.entries(choice[kind]?.stats || {})) sum[id] += points;
@@ -95,17 +99,18 @@ export function loadChoice() {
   if (!saved.glider && saved.wings) saved.glider = saved.wings; // saved before there were vehicles
   const choice = {};
   for (const { kind } of KINDS) choice[kind] = PARTS[kind].find((p) => p.id === saved[kind]) || PARTS[kind][0];
+  if (saved.maxed) choice.maxed = true;
   return choice;
 }
 
 export const ids = (choice) => Object.fromEntries(KINDS.map(({ kind }) => [kind, choice[kind].id]));
 
 export function saveChoice(choice) {
-  localStorage.setItem(KEY, JSON.stringify(ids(choice)));
+  localStorage.setItem(KEY, JSON.stringify({ ...ids(choice), maxed: !!choice.maxed }));
 }
 
 const hue = (t) => `hsl(${Math.round(Math.max(0, Math.min(1, t)) * 130)}, 68%, 46%)`;
-const RANGE = 6; // totals run from -6 to +6: the middle of the bar is average
+const RANGE = MAX_POINTS; // totals run from -6 to +6: the middle of the bar is average
 const fraction = (points) => Math.max(0, Math.min(1, (points + RANGE) / (RANGE * 2)));
 const width = (points) => 4 + fraction(points) * 96;
 
