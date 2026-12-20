@@ -219,7 +219,8 @@
 </div>
 <div class="hud" id="help">
   <div id="pad"></div>
-  <div>Controller: the stick drives (push to go, pull back to brake). L or R = use power-up, ZL or ZR = hop and drift, + or - = swap power-ups</div>
+  <div>Controller: A = go, B = brake (✕ and ○ or □ on PlayStation), L or R = use power-up, ZL or ZR = hop and drift, + or - = swap power-ups. Tilt it like a wheel to steer (motion controllers, C to connect), or steer with the stick</div>
+  <div>Joy-Con held sideways: right button = go, bottom button = brake, SR = hop and drift, SL = power-up, + or - = swap</div>
   <div>Keyboard: arrows or WASD, Space = hop, Shift = drift (Q works too), E = use power-up, F = swap power-ups, R = restart, G = graphics, T = tune, 0 = max out the tuning</div>
   <div>Split screen: friends join on the map screen with Select on their controller, or Right Shift for the arrow keys (Right Shift = hop and drift, / = power-up, . = swap)</div>
   <div>In the air: steer to glide (the wings slowly lose speed), brake to dive and win speed back</div>
@@ -293,6 +294,9 @@
 <div class="panel" id="controller" hidden>
   <div id="padtest"></div>
   <p id="prompt">Buttons wrong? Teach the game your controller.</p>
+  <button id="motion">Connect motion controller</button>
+  <button id="tiltSetup">Set up tilt again</button>
+  <p class="note" id="motionNote">Steer by tilting a Joy-Con (held sideways), a Pro Controller or a PS4/PS5 pad like a wheel. Connect it once; it reconnects by itself after that.</p>
   <button id="learn">Teach buttons</button>
   <button id="forget">Reset</button>
 </div>

@@ -3,6 +3,7 @@
 import { createTrack } from './track.js';
 import { stepKart, driftTier, LOOP_SAFE_SPEED } from './kart.js';
 import { readInput, keyPressed, getPad, rumble, learn, stopLearning, forgetPad } from './input.js';
+import * as motion from './motion.js';
 import { tuning, DEFAULTS, SLIDERS, resetTuning, isTuned, isMaxed, maxTuning } from './tuning.js';
 import { createScene, layout } from './scene.js';
 import { createMenu } from './menu.js';
@@ -123,7 +124,7 @@ function step(inputs) {
   for (const r of racers) r.before = { ...r.kart };
   const wasCounting = clock < 0;
   clock += STEP;
-  if (clock < 0) return;
+  if (clock < 0) { motion.recentre(); return; } // however you hold it now is straight ahead
   if (wasCounting) clock = 0;
 
   dummies.step(STEP);
@@ -218,7 +219,7 @@ function drawHud() {
 
   const pad = getPad();
   $('pad').textContent = pad
-    ? `Controller ready: ${pad.id.split('(')[0].trim()}`
+    ? `Controller ready: ${pad.motion ? `${pad.name}${pad.ready ? ', tilt to steer' : ' (tilt not set up: C)'}` : pad.id.split('(')[0].trim()}`
     : 'Press any controller button to connect';
   $('pad').classList.toggle('on', !!pad);
 }
@@ -338,7 +339,8 @@ function drawPadTest() {
   const pad = getPad();
   if (!pad) { $('padtest').textContent = 'No controller found yet. Press a button on it.'; return; }
   const held = pad.buttons.map((b, i) => (b.pressed ? i : null)).filter((i) => i !== null);
-  $('padtest').textContent = `${pad.id}\nSticks: ${pad.axes.map((a) => a.toFixed(2)).join('  ')}\nButtons held: ${held.join(', ') || 'none'}`;
+  const tilt = pad.motion ? `\nTilt: ${pad.ready ? `${pad.degrees.toFixed(0)}° = steer ${pad.tilt.toFixed(2)}` : 'not set up'}` : '';
+  $('padtest').textContent = `${pad.id}\nSticks: ${pad.axes.map((a) => a.toFixed(2)).join('  ')}\nButtons held: ${held.join(', ') || 'none'}${tilt}`;
 }
 
 function toggleGraphics() {
@@ -353,9 +355,18 @@ $('mapsButton').onclick = () => { if (!menu.isOpen()) openMenu(); };
 $('padButton').onclick = () => toggle('controller');
 $('resetTuning').onclick = () => { resetTuning(); drawSliders(); };
 $('learn').onclick = () => {
-  if (getPad()) learn((text) => { $('prompt').textContent = text; });
+  if (getPad()?.motion) $('prompt').textContent = 'A motion controller knows its buttons already.';
+  else if (getPad()) learn((text) => { $('prompt').textContent = text; });
   else $('prompt').textContent = 'Connect a controller first.';
 };
+// Tilt steering (motion.js). Setup prompts open the controller panel so you can see them.
+motion.setPrompt((text) => {
+  $('prompt').textContent = text;
+  if ($('controller').hidden) toggle('controller');
+});
+$('motion').onclick = () => motion.connectNew();
+$('tiltSetup').onclick = () => motion.calibrate();
+if (!motion.supported()) $('motionNote').textContent = 'Tilt steering needs Chrome or Edge on a computer; this browser steers with the stick.';
 $('forget').onclick = () => { stopLearning(); forgetPad(); $('prompt').textContent = 'Back to the normal buttons.'; };
 for (const b of document.querySelectorAll('button')) b.addEventListener('click', () => b.blur());
 
