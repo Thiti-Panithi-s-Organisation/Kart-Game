@@ -36,7 +36,6 @@ export function send({ board, map, cls, seconds, laps = 1 }) {
   if (!ready() || !signedIn()) return false;
   const best = myBest(board, map, cls);
   if (best && best <= seconds) return false;
-  remember(board, map, cls, seconds);
   const row = { map, class: cls, ms: Math.round(seconds * 1000), ...(board === 'races' ? { laps } : {}) };
   write(PENDING_KEY, [...read(PENDING_KEY, []), { board, user: userId(), row }].slice(-20));
   flush();
@@ -54,6 +53,8 @@ export function flush() {
         const { error } = await sb.from(item.board).insert(item.row);
         // A refused row (a check failed) will not go next time either; a network error will.
         if (error && !error.code) throw error;
+        // Remembered only once the database has it, so a refused time does not block the next one.
+        if (!error) remember(item.board, item.row.map, item.row.class, item.row.ms / 1000);
         write(PENDING_KEY, read(PENDING_KEY, []).filter((p) => JSON.stringify(p) !== JSON.stringify(item)));
         delete cache[`${item.board}/${item.row.map}/${item.row.class}`];
       }

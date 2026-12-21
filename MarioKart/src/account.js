@@ -100,8 +100,15 @@ export async function setName(raw) {
   if (LOCAL_TEST) { state.name = name; state.status = 'in'; changed(); return ''; }
   const sb = await supabase();
   if (!sb || !state.user) return 'Sign in first.';
-  const { error } = await sb.from('profiles').upsert({ id: state.user.id, name }, { onConflict: 'id' });
-  if (error) return error.code === '23505' ? 'Someone already has that name.' : 'Could not save the name. Try again.';
+  // A first name is an insert, a new one an update. Not an upsert: that also rewrites the id,
+  // which players may not change (tools/leaderboard.sql), so the database refuses it.
+  const table = sb.from('profiles');
+  let { error } = state.status === 'naming'
+    ? await table.insert({ id: state.user.id, name })
+    : await table.update({ name }).eq('id', state.user.id);
+  // Named already (in another tab, say): change it instead.
+  if (error?.code === '23505' && !String(error.message).includes('name')) ({ error } = await table.update({ name }).eq('id', state.user.id));
+  if (error) return error.code === '23505' ? 'Someone already has that name.' : `Could not save the name (${error.message || 'no connection'}).`;
   Object.assign(state, { status: 'in', name });
   changed();
   return '';
