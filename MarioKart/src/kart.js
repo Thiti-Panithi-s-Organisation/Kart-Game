@@ -2,7 +2,7 @@
 // and sliding is added on top, so it always stays controllable.
 // No graphics code in here, so the same rules can drive computer karts later.
 
-import { LOOP_RADIUS, LOOP_SIDE, PAD, TUNNEL_HEIGHT, CUT } from './track.js';
+import { LOOP_RADIUS, LOOP_SIDE, PAD, TUNNEL_HEIGHT, CUT, ROAD } from './track.js';
 
 const GRAVITY = 32;
 const MOON_GRAVITY = 9;
@@ -36,6 +36,9 @@ const WIPEOUT_TIME = 0.9; // seconds between hitting the ground and coming back
 export const LOOP_SAFE_SPEED = 26; // enter slower than this and you will probably fall
 const STEP_UP = 0.7; // anything taller than this is a wall, like the back of a ramp
 const KART_RADIUS = 1.1;
+// How far the middle of the kart stays from the barrier between two legs of a hairpin: half the
+// kart, half a barrier block (0.9 wide in world.js) and a little room.
+const STRIP_CLEAR = KART_RADIUS + 0.45 + 0.15;
 const MIN_DRIFT_SPEED = 12;
 // A drift can turn this much harder than the tyres' grip allows in a normal turn: it is a slide,
 // not magic, so a hairpin still needs braking for even with a drift.
@@ -292,22 +295,64 @@ export function stepKart(kart, inputGiven, dt, track, T) {
   // --- Walls: push back in, bounce a little, turn along the wall ---
   // Only on the ground: in the air nothing holds you in, and you can fly out over the barriers.
   // Down in a mine there is rock all round, so its walls hold you in the air as well.
+  // A wall facing out along (nx, nz): lose the speed into it, keep the speed along it, and turn
+  // to run along the road (tx, tz).
+  const hitWall = (nx, nz, tx, tz) => {
+    const hit = vx * nx + vz * nz;
+    if (hit <= 0) return;
+    vx -= nx * hit * 1.4;
+    vz -= nz * hit * 1.4;
+    const keep = 1 - Math.min(0.4, hit / T.topSpeed * 0.5);
+    kart.speed = (vx * fx + vz * fz) * keep;
+    kart.slide = -vx * fz + vz * fx;
+    const along = Math.sign(fx * tx + fz * tz) || 1;
+    const wanted = Math.atan2(tx * along, tz * along);
+    const off = Math.atan2(Math.sin(wanted - kart.heading), Math.cos(wanted - kart.heading));
+    kart.heading += off * ease(6, dt);
+    if (hit > 3) {
+      events.bump = Math.max(events.bump, hit);
+      endDrift(kart);
+    }
+  };
   const wasOn = kart.branch;
   let near = track.locate(kart.x, kart.z, kart.branch);
+  const strip = wasOn < 0 && near.on < 0 && kart.offAt === null;
   // Hopping from one leg of a hairpin to the other, across the strip between them: that is a barrier.
-  if (wasOn < 0 && near.on < 0 && kart.offAt === null) {
+  // Only a backstop now: the strip wall below keeps the kart off that barrier before it gets there.
+  if (strip) {
     const jump = Math.abs(((near.at - kart.trackAt + track.length * 1.5) % track.length) - track.length / 2);
     if (jump > CUT) {
       events.bump = Math.abs(kart.speed);
       kart.x = from.x;
       kart.z = from.z;
-      // Bounce back off it, and turn to run along the road you are on.
-      vx = -vx * 0.3;
-      vz = -vz * 0.3;
-      kart.speed *= -0.3;
-      kart.slide = 0;
-      endDrift(kart);
       near = track.locate(kart.x, kart.z, kart.branch);
+      const nx = (kart.x - near.x) / (near.dist || 1);
+      const nz = (kart.z - near.z) / (near.dist || 1);
+      hitWall(nx, nz, near.tx, near.tz);
+    }
+  }
+  // The barrier row down the middle of the strip between two legs of road (world.js puts it
+  // where the nearest leg swaps). Feel for it just past the kart's side and treat it like any
+  // wall, so the kart slides along it instead of nosing in and sticking.
+  if (strip && near.dist > ROAD - STRIP_CLEAR) {
+    const ox = (kart.x - near.x) / (near.dist || 1);
+    const oz = (kart.z - near.z) / (near.dist || 1);
+    const other = track.nearest(kart.x + ox * STRIP_CLEAR, kart.z + oz * STRIP_CLEAR);
+    const swap = Math.abs(((other.at - near.at + track.length * 1.5) % track.length) - track.length / 2);
+    if (swap > CUT) {
+      // From this leg's middle towards the other's; the barrier is halfway.
+      let nx = other.x - near.x;
+      let nz = other.z - near.z;
+      const gap = Math.hypot(nx, nz) || 1;
+      nx /= gap;
+      nz /= gap;
+      const into = (kart.x - near.x) * nx + (kart.z - near.z) * nz - gap / 2 + STRIP_CLEAR;
+      if (into > 0) {
+        kart.x -= nx * into;
+        kart.z -= nz * into;
+        hitWall(-nx, -nz, near.tx, near.tz);
+        near = track.locate(kart.x, kart.z, kart.branch);
+      }
     }
   }
   kart.branch = near.on;
@@ -320,22 +365,7 @@ export function stepKart(kart, inputGiven, dt, track, T) {
     const nz = (kart.z - near.z) / near.dist;
     kart.x = near.x + nx * limit;
     kart.z = near.z + nz * limit;
-    const hit = vx * nx + vz * nz;
-    if (hit > 0) {
-      vx -= nx * hit * 1.4;
-      vz -= nz * hit * 1.4;
-      const keep = 1 - Math.min(0.4, hit / T.topSpeed * 0.5);
-      kart.speed = (vx * fx + vz * fz) * keep;
-      kart.slide = -vx * fz + vz * fx;
-      const along = Math.sign(fx * near.tx + fz * near.tz) || 1;
-      const wanted = Math.atan2(near.tx * along, near.tz * along);
-      const off = Math.atan2(Math.sin(wanted - kart.heading), Math.cos(wanted - kart.heading));
-      kart.heading += off * ease(6, dt);
-      if (hit > 3) {
-        events.bump = hit;
-        endDrift(kart);
-      }
-    }
+    hitWall(nx, nz, near.tx, near.tz);
   }
 
   // The road narrows before a loop and guides the kart to the way in.
