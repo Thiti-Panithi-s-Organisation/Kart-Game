@@ -162,7 +162,7 @@ export function pickUp(cubes, kart, band) {
 }
 
 // --- Using a power ---
-// race: { racers, places (Map racer -> place), things, track }. The kart has already let go of
+// race: { racers, places (Map racer -> place), things, track, drives?, onHit? }. The kart has already let go of
 // the power (kart.js), and Moon Hop's jump is done there too. Everything else happens here.
 
 const forward = (kart) => [Math.sin(kart.heading), Math.cos(kart.heading)];
@@ -175,6 +175,9 @@ const groundUnder = (track, x, z, on = -1) => {
   return near.dist > near.wall ? track.terrainAt(x, z) : near.ground;
 };
 const MAX_THINGS = 80; // the oldest things dropped on the road go first
+
+// Online, each computer only decides hits on the karts it drives (race.drives(racer); online.js).
+const drives = (race, r) => !race.drives || race.drives(r);
 
 export function useItem(racer, id, race) {
   const { kart, T } = racer;
@@ -236,7 +239,7 @@ export function useItem(racer, id, race) {
     }
     case 'frosting': {
       const mine = race.places.get(racer);
-      for (const [r, p] of race.places) if (p < mine && !r.finished) hitKart(r.kart, id, null);
+      for (const [r, p] of race.places) if (p < mine && !r.finished && drives(race, r)) hitKart(r.kart, id, null);
       break;
     }
     case 'dark': {
@@ -245,12 +248,12 @@ export function useItem(racer, id, race) {
       let target = null;
       let best = 0;
       for (const [r, p] of race.places) if (p < mine && p > best && !r.finished) { target = r; best = p; }
-      if (target) hitKart(target.kart, 'dark', null);
+      if (target && drives(race, target)) hitKart(target.kart, 'dark', null);
       break;
     }
     case 'glitter': {
       for (const r of race.racers) {
-        if (r !== racer && !r.finished && Math.hypot(r.kart.x - kart.x, r.kart.z - kart.z) < 15) hitKart(r.kart, 'glitter', null);
+        if (r !== racer && !r.finished && drives(race, r) && Math.hypot(r.kart.x - kart.x, r.kart.z - kart.z) < 15) hitKart(r.kart, 'glitter', null);
       }
       break;
     }
@@ -340,7 +343,7 @@ export function stepThings(race, dt) {
       const vx = (dx / (d || 1)) * 70;
       const vz = (dz / (d || 1)) * 70;
       if (d <= step + 1) {
-        hitKart(k, 'balloon', [vx, vz]);
+        if (drives(race, target)) hitKart(k, 'balloon', [vx, vz]);
         t.life = 0;
       } else {
         t.x += (dx / d) * step;
@@ -351,7 +354,7 @@ export function stepThings(race, dt) {
     }
 
     for (const r of racers) {
-      if (!live(r) || t.life <= 0) continue;
+      if (!live(r) || t.life <= 0 || !drives(race, r)) continue;
       if (r.id === t.owner && t.age < 1) continue; // not your own, as it leaves your hands
       const k = r.kart;
       if (Math.abs(k.y - t.y) > 2.2 + (t.r || 0)) continue; // flying over it
@@ -365,6 +368,7 @@ export function stepThings(race, dt) {
       const kind = t.kind === 'top' ? 'spin' : t.kind;
       hitKart(k, kind, t.kind === 'top' ? [t.vx, t.vz] : null);
       t.life = 0;
+      race.onHit?.(t); // online: the others take it away too
     }
   }
   for (let i = things.length - 1; i >= 0; i--) {

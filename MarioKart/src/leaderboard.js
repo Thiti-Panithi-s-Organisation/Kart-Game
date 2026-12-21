@@ -1,87 +1,79 @@
-// The world leaderboard: everybody's fastest laps on the built-in maps, top 50 per map and engine
-// class. The times live in a Supabase project (a hosted Postgres database) set up with
-// tools/leaderboard.sql. Fill in its Project URL and publishable key below to switch it on.
-//
-// The publishable key is meant to be in the page: the database lets anyone read the times and add
-// new ones, nothing else (no changing or deleting). There is no game server checking laps, so
-// someone could send a made-up time from the browser console; the database only refuses
-// impossible ones (under 5 seconds).
-export const CONFIG = {
-  url: 'https://ontaiydawgrncsvdpdpm.supabase.co',
-  key: 'sb_publishable_VvjaWhfKrgcKZ6zM5mrKoQ_Lh4x3ic-',
-};
+// The world leaderboards, top 50 per built-in map and engine class:
+//   laps:  each account's fastest single lap
+//   races: each account's fastest whole race, from the start lights to the finish
+// One row per account, so one very good player shows once. Only signed-in players can add times,
+// and only as themselves (tools/leaderboard.sql). There is no game server checking times, so a
+// determined player could still send a made-up one from the browser console; the database refuses
+// impossible ones, and you can delete rows in the Supabase dashboard.
+
+import { supabase, userId, signedIn } from './account.js';
+import { configured, LOCAL_TEST } from './config.js';
 
 export const SHOWN = 50;
-const NAME_KEY = 'kart-board-name';
-const DEVICE_KEY = 'kart-board-device';
-const PENDING_KEY = 'kart-board-pending';
-const MAX_NAME = 16;
+export const BOARDS = [{ id: 'laps', name: 'Best lap' }, { id: 'races', name: 'Best race' }];
+const PENDING_KEY = 'kart-board-pending-v2';
+const BESTS_KEY = 'kart-board-bests-v2';
 
-export const ready = () => !!(CONFIG.url && CONFIG.key);
+export const ready = () => configured() && !LOCAL_TEST;
 
 const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage blocked */ } };
 
-// This browser. With the name it makes the player, so each player shows once with their best lap,
-// and two people taking turns on one computer show as two.
-function device() {
-  let id = read(DEVICE_KEY, '');
-  if (!id) {
-    id = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-    write(DEVICE_KEY, id);
-  }
-  return id;
+// This account's best so far on a board, map and class (seconds), to send only improvements.
+export function myBest(board, map, cls) {
+  return read(BESTS_KEY, {})[`${userId()}/${board}/${map}/${cls}`] || 0;
+}
+function remember(board, map, cls, seconds) {
+  const all = read(BESTS_KEY, {});
+  all[`${userId()}/${board}/${map}/${cls}`] = seconds;
+  write(BESTS_KEY, all);
 }
 
-// The name player 1 goes by on the board. Empty means their driver's name.
-export const boardName = () => read(NAME_KEY, '');
-export const setBoardName = (name) => write(NAME_KEY, cleanName(name));
-export const cleanName = (name) => String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
-
-const headers = (extra) => ({ apikey: CONFIG.key, 'Content-Type': 'application/json', ...extra });
-
-// One lap: { map, cls, name, seconds }. Kept until the database has it, so a lap set offline is
-// sent next time.
-export function sendLap({ map, cls, name, seconds }) {
-  if (!ready()) return Promise.resolve();
-  const shown = cleanName(name) || 'Driver';
-  const lap = { map, class: cls, name: shown, player: `${device()}-${shown.toLowerCase()}`, ms: Math.round(seconds * 1000) };
-  write(PENDING_KEY, [...read(PENDING_KEY, []), lap].slice(-20));
-  return flush();
+// A time for a board: { board: 'laps' | 'races', map, cls, seconds, laps }. Only sent when it beats
+// this account's best, and kept until the database has it, so a time set offline goes next time.
+// Returns false when it was not sent (not signed in, or not a best).
+export function send({ board, map, cls, seconds, laps = 1 }) {
+  if (!ready() || !signedIn()) return false;
+  const best = myBest(board, map, cls);
+  if (best && best <= seconds) return false;
+  remember(board, map, cls, seconds);
+  const row = { map, class: cls, ms: Math.round(seconds * 1000), ...(board === 'races' ? { laps } : {}) };
+  write(PENDING_KEY, [...read(PENDING_KEY, []), { board, user: userId(), row }].slice(-20));
+  flush();
+  return true;
 }
 
 let flushing = null;
 export function flush() {
-  if (!ready()) return Promise.resolve();
-  // Cleared once done, after it is set (with nothing waiting the body finishes before ??= assigns).
+  if (!ready() || !signedIn()) return Promise.resolve();
   flushing ??= (async () => {
     try {
-      for (const lap of read(PENDING_KEY, [])) {
-        const res = await fetch(`${CONFIG.url}/rest/v1/laps`, { method: 'POST', headers: headers({ Prefer: 'return=minimal' }), body: JSON.stringify(lap) });
-        // 4xx: the database refused it (a check failed), so sending again will not help.
-        if (!res.ok && res.status >= 500) throw new Error(`leaderboard: ${res.status}`);
-        write(PENDING_KEY, read(PENDING_KEY, []).filter((l) => !(l.player === lap.player && l.ms === lap.ms && l.map === lap.map && l.class === lap.class)));
-        delete cache[`${lap.map}/${lap.class}`];
+      const sb = await supabase();
+      // Only this account's: a time set by someone else on this browser waits for them.
+      for (const item of read(PENDING_KEY, []).filter((p) => p.user === userId())) {
+        const { error } = await sb.from(item.board).insert(item.row);
+        // A refused row (a check failed) will not go next time either; a network error will.
+        if (error && !error.code) throw error;
+        write(PENDING_KEY, read(PENDING_KEY, []).filter((p) => JSON.stringify(p) !== JSON.stringify(item)));
+        delete cache[`${item.board}/${item.row.map}/${item.row.class}`];
       }
-    } catch { /* offline: try again with the next lap or next load */ }
+    } catch { /* offline: try again with the next time or next load */ }
   })().finally(() => { flushing = null; });
   return flushing;
 }
 
-// The top 50 for a map and class, fastest first: [{ name, ms, player, created_at }], one row per
-// player. Kept for 20 seconds so opening the board again does not ask again.
+// The top 50 on a board, fastest first: [{ name, ms, user_id, created_at }]. Kept for 20 seconds.
 const cache = {};
-export async function topLaps(map, cls) {
+export async function top(board, map, cls) {
   if (!ready()) return [];
-  const key = `${map}/${cls}`;
+  const key = `${board}/${map}/${cls}`;
   const hit = cache[key];
   if (hit && Date.now() - hit.at < 20000) return hit.rows;
-  const res = await fetch(`${CONFIG.url}/rest/v1/rpc/top_laps`, { method: 'POST', headers: headers(), body: JSON.stringify({ p_map: map, p_class: cls }) });
-  if (!res.ok) throw new Error(`leaderboard: ${res.status}`);
-  const rows = await res.json();
-  cache[key] = { at: Date.now(), rows };
-  return rows;
+  const sb = await supabase();
+  const { data, error } = await sb.rpc(board === 'races' ? 'top_races' : 'top_laps', { p_map: map, p_class: cls });
+  if (error) throw error;
+  cache[key] = { at: Date.now(), rows: data || [] };
+  return cache[key].rows;
 }
 
-// Is this row one of the players on this browser?
-export const isMine = (row) => typeof row.player === 'string' && row.player.startsWith(`${device()}-`);
+export const isMine = (row) => !!userId() && row.user_id === userId();

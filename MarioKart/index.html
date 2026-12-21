@@ -102,6 +102,22 @@
   #leaders .pos { text-align: right; }
   #leaders .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #leaders .t { font-variant-numeric: tabular-nums; }
+  #leaders .account, #online .account { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid #ffffff22; }
+  .panel p { margin: 4px 0 8px; }
+  .panel .line { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .panel .line input { flex: 1 1 120px; width: auto; padding: 7px 9px; border-radius: 8px; border: 0; font: inherit; }
+  .panel .warn { color: #ffb38a; }
+  .panel button.google { background: #fff; color: #2d2a3a; }
+  .panel button.go { background: #b8400f; }
+  .panel select { font: inherit; padding: 4px 6px; border-radius: 8px; border: 0; margin: 0 0 8px 6px; }
+  #online { width: 320px; max-height: calc(100vh - 100px); overflow-y: auto; }
+  #online h2 { margin: 0 0 10px; font-size: 20px; }
+  #online input.code { text-transform: uppercase; letter-spacing: 4px; font-size: 18px; text-align: center; }
+  #online .roomCode { font-size: 18px; margin-bottom: 6px; }
+  #online .roomCode b { font-size: 30px; letter-spacing: 5px; color: #ffc93c; }
+  #online .members { margin: 0 0 10px; padding: 0; list-style: none; }
+  #online .members li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 8px; border-radius: 8px; background: #ffffff12; margin-bottom: 3px; }
+  #online .members .link { font-size: 12px; color: #c9c3d6; }
   #padtest { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px ui-monospace, monospace; }
   #prompt { font-size: 20px; min-height: 52px; color: #ffc93c; }
   body:not(.racing) .hud, body:not(.racing) #mapsButton { display: none !important; }
@@ -236,13 +252,13 @@
   <h2>Results</h2>
   <ol id="boardRows"></ol>
   <p class="hint" id="worldLine"></p>
-  <p class="hint">Press Start or R to race again, or M to change drivers and maps</p>
+  <p class="hint" id="boardHint">Press Start or R to race again, or M to change drivers and maps</p>
 </div>
 <div class="hud" id="help">
   <div id="pad"></div>
   <div>Controller: A = go, B = brake (✕ and ○ or □ on PlayStation), L or R = use power-up, ZL or ZR = hop and drift, + or - = swap power-ups. Tilt it like a wheel to steer (motion controllers, C to connect), or steer with the stick</div>
   <div>Joy-Con held sideways: right button = go, bottom button = brake, SR = hop and drift, SL = power-up, + or - = swap</div>
-  <div>Keyboard: arrows or WASD, Space = hop, Shift = drift (Q works too), E = use power-up, F = swap power-ups, R = restart, G = graphics, T = tune, 0 = max out the tuning, L = world leaderboard</div>
+  <div>Keyboard: arrows or WASD, Space = hop, Shift = drift (Q works too), E = use power-up, F = swap power-ups, R = restart, G = graphics, T = tune, 0 = max out the tuning, L = world leaderboard, O = online</div>
   <div>Split screen: friends join on the map screen with Select on their controller, or Right Shift for the arrow keys (Right Shift = hop and drift, / = power-up, . = swap)</div>
   <div>In the air: steer to glide (the wings slowly lose speed), brake to dive and win speed back</div>
 </div>
@@ -302,6 +318,7 @@
   <button id="mapsButton">Drivers and maps (M)</button>
   <button id="padButton">Controller (C)</button>
   <button id="leadersButton">Leaderboard (L)</button>
+  <button id="onlineButton">Online (O)</button>
   <button id="gfxButton">Graphics: High (G)</button>
   <button id="tuneButton">Tune the kart (T)</button>
 </div>
@@ -313,12 +330,19 @@
 </div>
 
 <div class="panel" id="leaders" hidden>
-  <h2>Fastest laps in the world</h2>
+  <h2>World leaderboard</h2>
+  <div class="account" id="leaderAccount"></div>
+  <div class="tabs" id="leaderBoards"></div>
   <div class="tabs" id="leaderMaps"></div>
   <div class="tabs" id="leaderClasses"></div>
-  <label>Your name on the board <input id="boardName" type="text" maxlength="16"></label>
   <p class="note" id="leaderNote"></p>
   <ol id="leaderRows"></ol>
+</div>
+
+<div class="panel" id="online" hidden>
+  <h2>Online</h2>
+  <div class="account" id="onlineAccount"></div>
+  <div id="onlineBody"></div>
 </div>
 
 <div id="tuned" hidden>Tuned kart: T to change, or Back to normal</div>

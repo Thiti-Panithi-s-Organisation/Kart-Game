@@ -8,7 +8,7 @@ import { tuning, DEFAULTS, SLIDERS, resetTuning, isTuned, isMaxed, maxTuning, sp
 import { createScene, layout } from './scene.js';
 import { createMenu } from './menu.js';
 import { tuneFor } from './garage.js';
-import { classTune, CLASSES } from './classes.js';
+import { classTune, classById, CLASSES } from './classes.js';
 import { lapsFor, BUILT_IN } from './maps.js';
 import { POWERS, createCubes, stepCubes, pickUp, drawIcon, bandFor, useItem, stepThings, aiItemRule, aiSeekBox } from './powers.js';
 import { createRacer, lineUp, IDLE } from './racers.js';
@@ -18,8 +18,12 @@ import { createDummies } from './dummies.js';
 import { drawFace } from './face.js';
 import { createLobby, HOLD } from './lobby.js';
 import { buildLobbyWorld } from './lobbyworld.js';
-import { PLAYER_COLORS, lookOf, nameOf } from './players.js';
+import { PLAYER_COLORS, lookOf } from './players.js';
 import * as board from './leaderboard.js';
+import { startAccounts, accountName, onAccount, signedIn, cleanName } from './account.js';
+import { online, stepRemote, wireOf, racerFromWire, memberRacer } from './online.js';
+import { drawAccount } from './accountui.js';
+import { createOnlinePanel } from './onlineui.js';
 
 const STEP = 1 / 120; // physics always runs at this rate, whatever the screen does
 const COUNTDOWN = 3;
@@ -50,36 +54,48 @@ let player; // player 1: their best laps are saved, and the menu and panels are 
 let huds = []; // each local player's on-screen numbers, by screen
 let clock; // below zero while counting down
 let lobby = null; // while everyone drives round the lobby to vote: { rules, world, time, done }
+let raceClass = CLASSES[1]; // the engine class of the race on now (online: the host's)
 
-function startRace(map) {
+// The name a player here goes by: player 1 is the signed-in account, the others are guests.
+const localName = (seat) => (seat === 0 ? accountName() || 'Guest' : `Guest ${seat + 1}`);
+
+// net: an online race ({ racers, cls }, see startOnlineRace); left out for a race on this computer.
+function startRace(map, net = null) {
   leaveLobby();
   track = createTrack(map);
   raceMap = map;
+  raceClass = net ? net.cls : menu.engineClass;
   cubes = createCubes(track);
   things = [];
   laps = lapsFor(track.length);
   // Each map keeps a record per engine class. v2: the roads got wider and the hairpins came in,
   // so records from before do not compare.
-  bestKey = `kart-best-v3-${map.id}-${menu.engineClass.id}`;
+  bestKey = `kart-best-v3-${map.id}-${raceClass.id}`;
   best = Number(localStorage.getItem(bestKey)) || 0;
   scene.load(track, cubes, map.biome);
   // Every race from the menus starts on the normal numbers; slider play lasts one race.
   // Split screen (two or more players here) starts with the steering 30% sharper, the rest normal.
   resetTuning();
-  if (menu.players.list.length > 1) splitScreenSteering();
+  if (menu.players.list.length > 1 && !net) splitScreenSteering();
   drawSliders();
-  // Everyone on this computer, one screen each.
-  locals = menu.players.list.map((p, seat) => {
-    const r = createRacer({ id: `p${seat + 1}`, name: nameOf(p) || `Player ${seat + 1}`, control: 'local', build: p.build, look: lookOf(p), char: p.char });
-    r.seat = seat; // which keys and controller drive them, see input.js
-    return r;
-  });
+  if (net) {
+    // Online: the grid came from the host; one player here.
+    racers = net.racers;
+    locals = racers.filter((r) => r.control === 'local');
+    online.setRacers(racers);
+  } else {
+    // Everyone on this computer, one screen each.
+    locals = menu.players.list.map((p, seat) => {
+      const r = createRacer({ id: `p${seat + 1}`, name: localName(seat), control: 'local', build: p.build, look: lookOf(p), char: p.char });
+      r.seat = seat; // which keys and controller drive them, see input.js
+      return r;
+    });
+    // Computer racers fill the grid, each with a roster driver none of the players picked. They start
+    // in front and the players at the back, so there is a pack to chase.
+    const computers = makeComputerRacers(GRID_SIZE - locals.length, locals);
+    racers = [...computers, ...locals];
+  }
   player = locals[0];
-  // Computer racers fill the grid, each with a roster driver none of the players picked. They start
-  // in front and the players at the back, so there is a pack to chase. Players online will take
-  // places from the computer racers later.
-  const computers = makeComputerRacers(GRID_SIZE - locals.length, locals);
-  racers = [...computers, ...locals];
   scene.setRacers(racers);
   scene.setScreens(locals.length);
   makeHuds();
@@ -106,7 +122,7 @@ function openLobby() {
   drawSliders();
   const count = menu.players.list.length;
   locals = menu.players.list.map((p, seat) => {
-    const r = createRacer({ id: `p${seat + 1}`, name: nameOf(p) || `Player ${seat + 1}`, control: 'local', build: p.build, look: lookOf(p), char: p.char });
+    const r = createRacer({ id: `p${seat + 1}`, name: localName(seat), control: 'local', build: p.build, look: lookOf(p), char: p.char });
     r.seat = seat;
     r.kart = rules.spawn(seat, count);
     Object.assign(r, { before: { ...r.kart }, fx: {}, snapCamera: true, lap: 1, lapTime: 0, finished: 0 });
@@ -161,6 +177,7 @@ function lobbyFrame(dt, inputs) {
   lobby.time += dt;
   owed += dt;
   for (const r of locals) r.T = classTune(tuneFor(tuning, r.build), menu.engineClass);
+  raceClass = menu.engineClass;
   while (owed >= STEP && lobby) {
     stepLobby(inputs);
     owed -= STEP;
@@ -200,11 +217,13 @@ function restart() {
     r.fx = {};
     r.snapCamera = true;
     r.lapTuned = false;
+    r.raceTuned = false;
   });
   for (const c of cubes) c.wait = 0;
   things.length = 0;
   clock = -COUNTDOWN;
   dummies.reset();
+  if (online.racing) online.restarted();
 }
 
 // One set of on-screen numbers per player, over their part of the window.
@@ -236,18 +255,32 @@ function step(inputs) {
 
   dummies.step(STEP);
   if (racers.some((r) => !r.finished)) stepCubes(cubes, STEP);
-  race = { racers, places: places(), things, track };
+  // Online, this computer only decides hits on the karts it drives (online.js).
+  const net = online.racing;
+  race = { racers, places: places(), things, track, drives: net ? (r) => r.control !== 'remote' : null, onHit: net ? (t) => online.gone(t) : null };
+  if (net) playNetEvents();
   const fair = fairTuning();
+  const people = racers.filter((r) => r.control !== 'ai'); // for the computer racers' catch-up rule
   for (const r of racers) {
+    if (r.control === 'remote') {
+      // Driven on another computer: follow its messages. It still opens boxes here, so they vanish.
+      stepRemote(r, STEP);
+      if (!r.finished) pickUp(cubes, r.kart, bandFor(race.places.get(r), racers.length));
+      continue;
+    }
     r.lapTime += STEP;
-    if (!fair) r.lapTuned = true;
+    if (!fair) r.lapTuned = r.raceTuned = true;
     if (r.control === 'ai' && !r.finished) {
       aiSeekBox(r, cubes, track);
-      drive(r, track, racers, STEP, locals);
+      drive(r, track, racers, STEP, people);
     }
     const controls = r.finished ? IDLE : r.control === 'local' ? inputs[r.seat] : r.input;
     const events = stepKart(r.kart, controls, STEP, track, r.T);
-    if (events.used) useItem(r, events.used, race);
+    if (events.used) {
+      const had = new Set(things);
+      useItem(r, events.used, race);
+      if (net) online.used(r, events.used, things.filter((t) => !had.has(t)));
+    }
     const got = !r.finished && pickUp(cubes, r.kart, bandFor(race.places.get(r), racers.length));
     if (events.respawned) r.before = { ...r.kart }; // jump there, do not slide there
     feel(r, events, got);
@@ -258,6 +291,27 @@ function step(inputs) {
     r.fx.hit ||= r.kart.hitFx;
     if (r.kart.hitFx && r.control === 'local') rumble(r.kart.hitFx === 'blocked' ? 0.4 : 0.9, r.kart.hitFx === 'blocked' ? 120 : 350, r.seat);
     r.kart.hitFx = null;
+  }
+  online.afterStep(clock);
+}
+
+// Power-ups other players used, and things that hit someone on another computer (online.js).
+function playNetEvents() {
+  for (const ev of online.drain()) {
+    if (ev.t === 'gone') {
+      const i = things.findIndex((t) => t.nid === ev.id);
+      if (i >= 0) things.splice(i, 1);
+      continue;
+    }
+    if (!POWERS[ev.item] || !racers.includes(ev.racer)) continue;
+    // Played out from where they were when they used it.
+    const k = ev.racer.kart;
+    for (const key of ['x', 'y', 'z', 'heading', 'speed', 'trackAt', 'travel']) if (Number.isFinite(ev.pose[key])) k[key] = ev.pose[key];
+    if (Number.isInteger(ev.pose.branch)) k.branch = ev.pose.branch;
+    const had = new Set(things);
+    useItem(ev.racer, ev.item, race);
+    things.filter((t) => !had.has(t)).forEach((t, n) => { t.nid = `${ev.e}.${n}`; });
+    ev.racer.fx.used = ev.item;
   }
 }
 
@@ -294,11 +348,13 @@ function countLap(r) {
     best = r.lapTime;
     localStorage.setItem(bestKey, String(best));
   }
-  if (r.control === 'local') toWorldBoard(r);
+  if (r.control === 'local') toWorldBoard(r, 'laps', r.lapTime, r.lapTuned);
   r.lapTime = 0;
   r.lapTuned = !fairTuning();
-  if (r.lap === laps) r.finished = clock;
-  else r.lap++;
+  if (r.lap === laps) {
+    r.finished = clock;
+    if (r.control === 'local') toWorldBoard(r, 'races', clock, r.raceTuned);
+  } else r.lap++;
 }
 
 const time = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, '0')}`;
@@ -346,6 +402,8 @@ function drawBoard(place, show) {
   if (!boardKey) showWorldLine();
   boardKey = key;
   const winner = order[0].finished;
+  $('boardHint').textContent = !online.racing ? 'Press Start or R to race again, or M to change drivers and maps'
+    : online.isHost ? 'Start or R: race again (everyone). M: back to the room.' : 'Waiting for the host… M leaves the room.';
   $('boardRows').replaceChildren(...order.map((r, i) => {
     const row = document.createElement('li');
     const local = r.control === 'local';
@@ -443,7 +501,7 @@ function toggleMaxTuning() {
 
 function toggle(id) {
   const opening = $(id).hidden;
-  $('tune').hidden = $('controller').hidden = $('leaders').hidden = true;
+  $('tune').hidden = $('controller').hidden = $('leaders').hidden = $('online').hidden = true;
   $(id).hidden = !opening;
   if ($('controller').hidden) stopLearning();
 }
@@ -465,7 +523,8 @@ const showGraphics = () => { $('gfxButton').textContent = `Graphics: ${scene.hig
 showGraphics();
 $('gfxButton').onclick = toggleGraphics;
 $('tuneButton').onclick = () => toggle('tune');
-$('mapsButton').onclick = () => { if (!menu.isOpen()) openMenu(); };
+$('mapsButton').onclick = () => { if (!menu.isOpen()) leaveRace(); };
+$('onlineButton').onclick = toggleOnline;
 $('padButton').onclick = () => toggle('controller');
 $('leadersButton').onclick = toggleLeaders;
 $('resetTuning').onclick = () => { resetTuning(); drawSliders(); };
@@ -495,11 +554,14 @@ function frame(now) {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
 
-  if (keyPressed('KeyT') && document.body.classList.contains('racing') && !lobby) toggle('tune');
+  // Online races are all on the normal numbers: no tuning.
+  const tunable = document.body.classList.contains('racing') && !lobby && !online.racing;
+  if (keyPressed('KeyT') && tunable) toggle('tune');
   const zero = keyPressed('Digit0') + keyPressed('Numpad0') > 0; // both read, so neither is left waiting
-  if (zero && document.body.classList.contains('racing') && !lobby) toggleMaxTuning();
+  if (zero && tunable) toggleMaxTuning();
   if (keyPressed('KeyC')) toggle('controller');
   if (keyPressed('KeyL')) toggleLeaders();
+  if (keyPressed('KeyO')) toggleOnline();
   if (keyPressed('KeyG')) toggleGraphics();
   drawPadTest();
   const mapsPressed = keyPressed('KeyM');
@@ -508,14 +570,17 @@ function frame(now) {
     owed = 0;
     return;
   }
-  if (mapsPressed) { openMenu(); return; }
+  if (mapsPressed) { leaveRace(); return; }
   const inputs = locals.map((r) => readInput(r.seat, { driving: true }));
   if (lobby) { lobbyFrame(dt, inputs); return; }
-  if (inputs.some((i) => i.restart)) restart();
+  if (inputs.some((i) => i.restart)) {
+    if (!online.racing) restart();
+    else if (online.isHost) { online.restart(); restart(); } // online, only the host starts it again
+  }
 
   owed += dt;
   // The sliders (and 0 to max them) tune the players' karts. Computer karts keep the normal numbers.
-  for (const r of racers) r.T = classTune(tuneFor(r.control === 'local' ? tuning : DEFAULTS, r.build), menu.engineClass);
+  for (const r of racers) r.T = classTune(tuneFor(r.control === 'local' ? tuning : DEFAULTS, r.build), raceClass);
   while (owed >= STEP) {
     step(inputs);
     owed -= STEP;
@@ -554,52 +619,141 @@ function smooth({ kart, before }, mix) {
   return view;
 }
 
-// --- The world leaderboard: everybody's fastest laps, top 50 per built-in map and class (leaderboard.js) ---
+// --- Online races in a hosted room (online.js, net.js; the panel is onlineui.js) ---
 
-// Laps count for the world when the sliders are normal (or split screen's sharper steering) and
+// Host: everyone in the room races, and computer racers fill the rest of the grid.
+function hostOnlineRace(map, cls) {
+  const people = online.members.map((m, i) => ({ id: `h${i + 1}`, sid: m.sid, name: m.name, wire: m.wire, ...memberRacer(m) }));
+  const computers = makeComputerRacers(GRID_SIZE - people.length, people);
+  const grid = [
+    ...computers.map((c) => ({ id: c.id, ai: true, name: c.name, wire: wireOf(c) })),
+    ...people.map(({ id, sid, name, wire }) => ({ id, sid, name, wire })),
+  ];
+  // A built-in map goes by its id; a drawn one goes whole, since the others do not have it.
+  const setup = online.start({ map: BUILT_IN.includes(map) ? { id: map.id } : map, cls: cls.id, grid });
+  if (setup) startOnlineRace(setup);
+}
+
+// Everyone: the host started a race. setup: { map, cls, grid: [{ id, sid?, ai?, name, wire }] }.
+function startOnlineRace(setup) {
+  if (!Array.isArray(setup?.grid) || !setup.grid.some((s) => s.sid === online.sid)) return; // joined too late for this one
+  // A drawn map never counts for the world boards, whatever it is called.
+  const map = BUILT_IN.find((m) => m.id === setup.map?.id) || { ...setup.map, id: `net-${String(setup.map?.id).slice(0, 24)}` };
+  const me = menu.players.list[0];
+  const grid = setup.grid.slice(0, GRID_SIZE).map((spec) => {
+    const mine = spec.sid === online.sid;
+    const control = mine ? 'local' : online.isHost && spec.ai ? 'ai' : 'remote';
+    const who = mine ? { build: wireBuild(me), look: lookOf(me), char: me.char } : racerFromWire(spec.wire);
+    const r = createRacer({ id: String(spec.id), name: mine ? localName(0) : cleanName(spec.name) || 'Racer', control, ...who });
+    r.sid = spec.sid || null;
+    if (mine) r.seat = 0;
+    if (control === 'ai') resetDriver(r);
+    return r;
+  });
+  try {
+    $('menu').hidden = true;
+    $('online').hidden = true;
+    startRace(map, { racers: grid, cls: classById(setup.cls) });
+  } catch {
+    online.leave();
+    openMenu();
+    onlinePanel.say('Could not build that map. Left the room.');
+  }
+}
+// Online, a maxed-out kart (Z) goes back to normal.
+const wireBuild = (p) => racerFromWire(wireOf(p)).build;
+
+// M (or the Drivers and maps button) in a race. Online, the host takes everyone back to the room;
+// a guest leaves it.
+function leaveRace() {
+  if (!online.racing) { openMenu(); return; }
+  if (online.isHost) { online.end(); backToRoom(); return; }
+  if (!confirm('Leave the online room?')) return;
+  online.leave(); // closed: back to the menu
+}
+
+function backToRoom() {
+  openMenu();
+  if ($('online').hidden) toggle('online');
+  onlinePanel.draw();
+}
+
+function dropRacer(sid) {
+  const gone = racers.find((r) => r.sid === sid && r.control === 'remote');
+  if (!gone) return;
+  racers = racers.filter((r) => r !== gone);
+  online.dropRacer(gone.id);
+  if (document.body.classList.contains('racing') && !lobby) scene.setRacers(racers);
+}
+
+online.on('start', startOnlineRace);
+online.on('restart', () => { if (online.racing) restart(); });
+online.on('end', backToRoom);
+online.on('left', dropRacer);
+online.on('members', () => onlinePanel.draw());
+online.on('closed', (reason) => {
+  const wasRacing = document.body.classList.contains('racing') && racers.some((r) => r.control === 'remote');
+  if (wasRacing) openMenu();
+  onlinePanel.say(reason || '');
+  if (reason && $('online').hidden) toggle('online');
+  onlinePanel.draw();
+});
+
+const onlinePanel = createOnlinePanel({
+  online,
+  maps: () => menu.maps(),
+  engineClass: () => menu.engineClass,
+  me: () => ({ name: accountName(), wire: wireOf(menu.players.list[0]) }),
+  start: hostOnlineRace,
+});
+
+function toggleOnline() {
+  const opening = $('online').hidden;
+  toggle('online');
+  if (opening) onlinePanel.draw();
+}
+
+// --- The world leaderboards: each account's fastest lap and fastest race, top 50 per built-in map and class (leaderboard.js) ---
+
+// Times count for the world when the sliders are normal (or split screen's sharper steering) and
 // the kart is not maxed out with Z.
 const fairTuning = () => !isTuned() || isSplitScreenSteering();
 const ranked = () => raceMap && BUILT_IN.some((m) => m.id === raceMap.id);
-// Player 1 can pick the name they go by on the board; everyone else goes by their driver's name.
-const worldName = (r) => (r === player && board.boardName()) || r.name;
-const BESTS_KEY = 'kart-board-bests';
 
-// A player finished a lap: send it if it is their best on this map and class so far.
-async function toWorldBoard(r) {
-  if (!board.ready() || !ranked() || r.lapTuned || r.build?.maxed) return;
+// Player 1 (the signed-in account) set a lap or finished a race: send it if it is their best.
+async function toWorldBoard(r, kind, seconds, tuned) {
+  if (r !== player || !board.ready() || !signedIn() || !ranked() || tuned || r.build?.maxed) return;
   const map = raceMap.id;
-  const cls = menu.engineClass.id;
-  const name = worldName(r);
-  const key = `${map}/${cls}/${board.cleanName(name).toLowerCase()}`;
-  let bests = {};
-  try { bests = JSON.parse(localStorage.getItem(BESTS_KEY)) || {}; } catch { /* start fresh */ }
-  if (bests[key] && bests[key] <= r.lapTime) return;
-  bests[key] = r.lapTime;
-  try { localStorage.setItem(BESTS_KEY, JSON.stringify(bests)); } catch { /* storage blocked */ }
-  const seconds = r.lapTime;
-  await board.sendLap({ map, cls, name, seconds });
+  const cls = raceClass.id;
+  if (!board.send({ board: kind, map, cls, seconds, laps })) return;
+  await board.flush();
   try {
-    const rows = await board.topLaps(map, cls);
+    const rows = await board.top(kind, map, cls);
     const at = rows.findIndex((row) => board.isMine(row) && row.ms === Math.round(seconds * 1000));
-    r.worldNote = { text: at >= 0 ? `World #${at + 1}!` : 'New best lap', until: performance.now() + 6000 };
+    const what = kind === 'races' ? 'race' : 'lap';
+    r.worldNote = { text: at >= 0 ? `World #${at + 1} ${what}!` : `New best ${what}`, until: performance.now() + 6000 };
   } catch { /* offline: it is sent next time */ }
 }
 
-// Under the results: the record on this map, and where to see the rest.
+// Under the results: the records on this map, and where to see the rest.
 async function showWorldLine() {
   const line = $('worldLine');
   line.textContent = '';
   if (!board.ready() || !ranked()) return;
   const map = raceMap.id;
   try {
-    const rows = await board.topLaps(map, menu.engineClass.id);
+    const [lapsTop, racesTop] = await Promise.all([board.top('laps', map, raceClass.id), board.top('races', map, raceClass.id)]);
     if (raceMap?.id !== map) return;
-    line.textContent = rows.length
-      ? `World record: ${time(rows[0].ms / 1000)} by ${rows[0].name}. L for the top ${board.SHOWN}.`
-      : 'No world times on this map yet: set the first!';
+    const parts = [];
+    if (racesTop.length) parts.push(`Race record: ${time(racesTop[0].ms / 1000)} by ${racesTop[0].name}.`);
+    if (lapsTop.length) parts.push(`Lap record: ${time(lapsTop[0].ms / 1000)} by ${lapsTop[0].name}.`);
+    if (!parts.length) parts.push('No world times on this map yet: set the first!');
+    parts.push(signedIn() ? `L for the top ${board.SHOWN}.` : 'Sign in (L) to put your times on the board.');
+    line.textContent = parts.join(' ');
   } catch { /* offline */ }
 }
 
+let leaderBoard = board.BOARDS[0].id;
 let leaderMap = BUILT_IN[0].id;
 let leaderClass = CLASSES[1].id;
 function toggleLeaders() {
@@ -607,32 +761,33 @@ function toggleLeaders() {
   toggle('leaders');
   if (!opening) return;
   if (ranked()) leaderMap = raceMap.id;
-  leaderClass = menu.engineClass.id;
-  $('boardName').value = board.boardName();
-  $('boardName').placeholder = (player && player.name) || nameOf(menu.players.list[0]) || 'Your name';
+  leaderClass = (document.body.classList.contains('racing') ? raceClass : menu.engineClass).id;
   drawLeaders();
 }
 
 let leaderAsk = 0;
 async function drawLeaders() {
+  drawAccount($('leaderAccount'), 'Sign in to put your times on the world leaderboard.');
   const tabs = (list, chosen, pick) => list.map((it) => {
     const b = Object.assign(document.createElement('button'), { textContent: it.name });
     b.setAttribute('aria-pressed', it.id === chosen);
     b.onclick = () => { pick(it.id); drawLeaders(); };
     return b;
   });
+  $('leaderBoards').replaceChildren(...tabs(board.BOARDS, leaderBoard, (id) => { leaderBoard = id; }));
   $('leaderMaps').replaceChildren(...tabs(BUILT_IN, leaderMap, (id) => { leaderMap = id; }));
   $('leaderClasses').replaceChildren(...tabs(CLASSES, leaderClass, (id) => { leaderClass = id; }));
   const note = $('leaderNote');
   const rows = $('leaderRows');
   rows.replaceChildren();
-  if (!board.ready()) { note.textContent = 'The world leaderboard is not switched on yet (see tools/leaderboard.sql).'; return; }
+  if (!board.ready()) { note.textContent = 'The world leaderboard is not switched on (see tools/leaderboard.sql).'; return; }
   note.textContent = 'Loading…';
   const ask = ++leaderAsk;
   let list;
-  try { list = await board.topLaps(leaderMap, leaderClass); } catch { if (ask === leaderAsk) note.textContent = 'Could not reach the leaderboard. Are you online?'; return; }
+  try { list = await board.top(leaderBoard, leaderMap, leaderClass); } catch { if (ask === leaderAsk) note.textContent = 'Could not reach the leaderboard. Are you online?'; return; }
   if (ask !== leaderAsk) return; // they picked another tab meanwhile
-  note.textContent = list.length ? 'Best lap of each player. Tuned or maxed-out karts do not count.' : 'No times yet. Race this map to set the first!';
+  const what = leaderBoard === 'races' ? 'Fastest whole race (lights to finish)' : 'Fastest single lap';
+  note.textContent = list.length ? `${what} of each account. Tuned or maxed-out karts do not count.` : 'No times yet. Race this map to set the first!';
   rows.replaceChildren(...list.map((row, i) => {
     const li = document.createElement('li');
     li.classList.toggle('mine', board.isMine(row));
@@ -644,15 +799,22 @@ async function drawLeaders() {
     return li;
   }));
 }
-$('boardName').onchange = () => { board.setBoardName($('boardName').value); $('boardName').value = board.boardName(); };
-board.flush(); // anything set offline last time
+
+// Signing in or out changes names everywhere, the boards' highlights and what the panels offer.
+onAccount(() => {
+  if (!$('leaders').hidden) drawLeaders();
+  onlinePanel.draw();
+  board.flush(); // anything set offline last time
+  if (locals.length && !online.racing) locals.forEach((r) => { r.name = localName(r.seat); });
+});
 
 // For testing: open the game with #debug to reach the karts from the browser console.
-// game.addRacer() puts an extra standing kart with your build on the grid.
+// game.addRacer() puts an extra standing kart with your build on the grid; game.race('loop') races.
 if (location.hash === '#debug') {
   window.game = {
     get kart() { return player.kart; }, get racers() { return racers; }, get player() { return player; },
-    get track() { return track; }, restart, scene,
+    get track() { return track; }, get things() { return things; }, online, restart, scene,
+    race(id = BUILT_IN[0].id) { $('menu').hidden = true; startRace(BUILT_IN.find((m) => m.id === id)); }, // a race on this computer, no menus
     snap() { for (const r of locals) { r.before = { ...r.kart }; r.snapCamera = true; } },
     addRacer(o = {}) {
       const r = createRacer({ id: `test-${racers.length}`, name: `Racer ${racers.length + 1}`, control: 'remote', build: player.build, look: player.look, char: player.char, ...o });
@@ -665,6 +827,7 @@ if (location.hash === '#debug') {
   };
 }
 
+startAccounts();
 openMenu();
 drawSliders();
 $('loading').remove();
