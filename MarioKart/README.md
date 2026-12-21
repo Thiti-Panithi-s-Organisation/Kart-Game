@@ -150,9 +150,11 @@ anywhere off it, grass or dirt, slows you down.
    when picked and celebrates when ready.
 3. **Choose your ride.** The same, for the vehicle, its paint and trim, engine, wheels and glider,
    with the eight stat bars.
-4. **Vote for a map.** One vote each: move your own mark with your controls, Go votes, Brake takes
-   it back. When everyone has voted the winner is drawn (a tie is a lucky pick). Start or Enter
-   races with the votes so far.
+4. **Vote in the lobby.** Everyone drives into a 3D plaza with a platform for every map. Park on a
+   map's platform for a moment to vote for it (park on another to change your vote). When everyone
+   has voted the winner is drawn (a tie is a lucky pick) and the race starts. Three more platforms
+   lead to **Draw a map**, **Edit maps** (the list of maps, where you can also vote with cards) and
+   the **Garage**.
 
 ## Computer racers
 
@@ -223,7 +225,9 @@ Fix one by moving the two parts of the road further apart, not by changing the j
 | `src/character.js` | Your driver's look and the kart's paint: the choices, the name rules, saving and sending |
 | `src/racer.js` | 3D models: vehicles with their wheels, engines and gliders, paint, and the driver |
 | `src/maps.js` | The built-in maps, and turning drawings into tracks |
-| `src/menu.js` | The draw and vote screens before a race (one vote each) |
+| `src/menu.js` | The draw screen and the list of maps before a race (one vote each) |
+| `src/lobby.js` | The lobby's rules: the ring of platforms, open ground to drive on, voting by parking |
+| `src/lobbyworld.js` | The lobby in 3D: plaza, fence, platforms with each map on top, signs with the votes |
 | `src/track.js` | Builds a smooth road from a map's points |
 | `src/input.js` | Controller and keyboard, and which player each one belongs to |
 | `src/players.js` | The players on this computer (split screen): how many, their controls, their racers |

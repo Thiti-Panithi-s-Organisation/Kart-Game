@@ -359,6 +359,30 @@ export function createScene() {
     s.post.render(dt, Math.min(1, rush));
   }
 
+  // Shows a world (a track's, or the lobby's) under the sky of its biome.
+  function setWorld(newTrack, built, biomeName) {
+    track = newTrack;
+    if (world) throwAway(world);
+    if (sky) throwAway(sky);
+    const biome = BIOMES[biomeName] || BIOMES.meadow;
+    world = built;
+    scene.add(world);
+    sky = buildSky(biome);
+    scene.add(sky);
+    const horizon = new THREE.Color(biome.sky[2]);
+    scene.fog = new THREE.Fog(horizon, 170, 760);
+    hemi.color.set(biome.sky[1]);
+    hemi.groundColor.set(biome.grass[1]);
+    dustColor = biome.shoulder;
+    // Light bouncing off the sky and ground: an environment map made from the sky itself.
+    const envScene = new THREE.Scene();
+    envScene.add(buildSky(biome));
+    scene.environment?.dispose();
+    scene.environment = pmrem.fromScene(envScene, 0.02).texture;
+    scene.environmentIntensity = 0.5;
+    skids.clear();
+  }
+
   return {
     ready,
     root: scene, // for testing and exporting
@@ -367,28 +391,16 @@ export function createScene() {
 
     // Swap to another map.
     load(newTrack, cubes, biomeName = 'meadow') {
-      track = newTrack;
-      if (world) throwAway(world);
-      if (sky) throwAway(sky);
-      const biome = BIOMES[biomeName] || BIOMES.meadow;
-      world = buildWorld(track, props, biomeName);
+      setWorld(newTrack, buildWorld(newTrack, props, biomeName), biomeName);
       drawCubes = buildCubes(world, cubes, (c) => burst(c.x, c.y + 1.5, c.z, 40, { color: CONFETTI, speed: 10, size: 0.4 }));
-      scene.add(world);
-      sky = buildSky(biome);
-      scene.add(sky);
-      const horizon = new THREE.Color(biome.sky[2]);
-      scene.fog = new THREE.Fog(horizon, 170, 760);
-      hemi.color.set(biome.sky[1]);
-      hemi.groundColor.set(biome.grass[1]);
-      dustColor = biome.shoulder;
-      // Light bouncing off the sky and ground: an environment map made from the sky itself.
-      const envScene = new THREE.Scene();
-      envScene.add(buildSky(biome));
-      scene.environment?.dispose();
-      scene.environment = pmrem.fromScene(envScene, 0.02).texture;
-      scene.environmentIntensity = 0.5;
-      skids.clear();
     },
+
+    // The lobby before a race (lobby.js, lobbyworld.js): its open ground, and the world drawn for it.
+    loadLobby(lobbyTrack, built) {
+      setWorld(lobbyTrack, built, 'meadow');
+      drawCubes = () => {};
+    },
+    get props() { return props; }, // the scenery models, for the lobby's trees
 
     // Everyone in the race: [{ id, build, look, char }]. build: the garage's { vehicle, engine, wheels,
     // glider } parts; look: the driver and paint; char: who

@@ -92,6 +92,13 @@
   #padtest { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px ui-monospace, monospace; }
   #prompt { font-size: 20px; min-height: 52px; color: #ffc93c; }
   body:not(.racing) .hud, body:not(.racing) #mapsButton { display: none !important; }
+  /* The lobby uses the race screens for its message only. */
+  body.lobby .screen .race > :not(.who), body.lobby .screen .place, body.lobby .screen .gauge, body.lobby .screen .item, body.lobby .screen .active,
+  body.lobby #minimap, body.lobby #board, body.lobby #tuned, body.lobby #tuneButton { display: none !important; }
+  body.lobby .screen .center { top: 9%; }
+  body.lobby #help { display: none !important; }
+  body.lobby .screen .small { font-size: 1.5em; background: #2d2a3acc; padding: 8px 18px; border-radius: 14px; text-shadow: none; display: inline-block; }
+  body.lobby .screen .small:empty { display: none; }
   #menu { position: fixed; inset: 0; overflow: auto; padding: 70px 24px 24px; background: #ffd9c2; color: #2d2a3a; text-align: center; }
   #menu h1 { margin: 0 0 4px; font-size: 40px; }
   #menu p { margin: 0 0 16px; min-height: 26px; }
@@ -252,10 +259,11 @@
     <div id="panels"></div>
   </div>
   <div id="voteView" hidden>
-    <h1>Vote for a map</h1>
+    <h1>All maps</h1>
     <p id="voteText"></p>
     <div id="cards"></div>
     <div class="row">
+      <button id="toLobby">Back to the lobby</button>
       <button id="toGarage">Back to vehicles</button>
       <button id="toDraw">Draw a map</button>
       <button id="clearVotes">Clear votes</button>
@@ -271,7 +279,7 @@
       <input id="mapName" type="text" maxlength="24" placeholder="Name your map" aria-label="Map name">
       <button id="addMap">Add to the vote</button>
       <button id="clearPaper">Start over</button>
-      <button id="toVote">Back to voting</button>
+      <button id="toVote">Back to the lobby</button>
     </div>
   </div>
 </div>
