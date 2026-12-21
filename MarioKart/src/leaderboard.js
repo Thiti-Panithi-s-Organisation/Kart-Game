@@ -7,8 +7,8 @@
 // someone could send a made-up time from the browser console; the database only refuses
 // impossible ones (under 5 seconds).
 export const CONFIG = {
-  url: '', // e.g. https://abcdefghijkl.supabase.co
-  key: '', // e.g. sb_publishable_...
+  url: 'https://ontaiydawgrncsvdpdpm.supabase.co',
+  key: 'sb_publishable_VvjaWhfKrgcKZ6zM5mrKoQ_Lh4x3ic-',
 };
 
 export const SHOWN = 50;
