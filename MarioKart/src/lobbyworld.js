@@ -87,9 +87,13 @@ function topTexture(p, color) {
   });
 }
 
-// The sign behind a platform: its name, what it is, and who voted for it.
+// The sign behind a platform: its name on top, a picture of the map, and its length, laps and who
+// voted for it underneath. The others show their symbol and where they lead.
+export const SIGN = { width: 1024, height: 860 }; // canvas pixels
+const PICTURE = { x: 112, y: 168, w: 800, h: 500 }; // where the map's picture goes on the sign
+
 function drawSign(g, p, color, votes) {
-  const [w, h] = [1024, 560];
+  const { width: w, height: h } = SIGN;
   g.clearRect(0, 0, w, h);
   g.fillStyle = '#2d2a3a';
   roundRect(g, 0, 0, w, h, 60); g.fill();
@@ -98,39 +102,58 @@ function drawSign(g, p, color, votes) {
   g.fillStyle = '#fff6e6';
   roundRect(g, 36, 36, w - 72, h - 72, 36); g.fill();
   g.textAlign = 'center';
+  g.textBaseline = 'alphabetic';
+
+  // The name.
   g.fillStyle = '#2d2a3a';
   const title = p.kind === 'map' ? p.map.name : SPECIAL[p.kind].title;
-  let size = 120;
+  let size = 104;
   g.font = `bold ${size}px ${FONT}`;
   while (g.measureText(title).width > w - 120 && size > 50) g.font = `bold ${(size -= 6)}px ${FONT}`;
-  g.fillText(title, w / 2, 190);
-  g.font = `56px ${FONT}`;
-  g.fillStyle = '#6b6478';
-  if (p.kind === 'map') {
-    const km = (p.length / 1000).toFixed(1);
-    const laps = lapsFor(p.length);
-    g.fillText(`${km} km · ${laps} ${laps === 1 ? 'lap' : 'laps'}`, w / 2, 290);
-    // A chip for each player who voted here.
-    const chips = votes.length ? votes : null;
-    if (chips) {
-      const cw = 150;
-      const start = w / 2 - ((chips.length - 1) * (cw + 20)) / 2;
-      chips.forEach((slot, i) => {
-        g.fillStyle = PLAYER_COLORS[slot];
-        roundRect(g, start + i * (cw + 20) - cw / 2, 345, cw, 110, 30); g.fill();
-        g.fillStyle = '#fff';
-        g.font = `bold 64px ${FONT}`;
-        g.fillText(`P${slot + 1}`, start + i * (cw + 20), 423);
-      });
-    } else {
-      g.font = `52px ${FONT}`;
-      g.fillText('Park on the platform to vote', w / 2, 410);
-    }
-  } else {
-    g.fillText(SPECIAL[p.kind].note, w / 2, 300);
-    g.font = `48px ${FONT}`;
-    g.fillText(`Wait ${HOLD} s on the platform`, w / 2, 400);
+  g.fillText(title, w / 2, 140);
+
+  // The picture: the map on grass, like the cards on the map list.
+  const { x, y, w: pw, h: ph } = PICTURE;
+  g.fillStyle = p.kind === 'map' ? '#7cc99a' : color;
+  roundRect(g, x, y, pw, ph, 30); g.fill();
+  if (p.kind === 'map') g.drawImage(p.picture, x, y, pw, ph);
+  else {
+    g.fillStyle = '#fff6e6';
+    g.font = `bold 300px ${FONT}`;
+    g.textBaseline = 'middle';
+    g.fillText(SPECIAL[p.kind].icon, w / 2, y + ph / 2 + 10);
+    g.textBaseline = 'alphabetic';
   }
+
+  // Underneath: how long it is and who voted for it, or where it leads.
+  const line = y + ph + 100;
+  g.fillStyle = '#6b6478';
+  if (p.kind !== 'map') {
+    g.font = `52px ${FONT}`;
+    g.fillText(`${SPECIAL[p.kind].note}: wait ${HOLD} s here`, w / 2, line);
+    return;
+  }
+  const laps = lapsFor(p.length);
+  const about = `${(p.length / 1000).toFixed(1)} km · ${laps} ${laps === 1 ? 'lap' : 'laps'}`;
+  if (!votes.length) {
+    g.font = `56px ${FONT}`;
+    g.fillText(`${about}   ·   Park here to vote`, w / 2, line);
+    return;
+  }
+  // The length on the left, a chip for each player who voted here on the right.
+  g.textAlign = 'left';
+  g.font = `56px ${FONT}`;
+  g.fillText(about, x, line);
+  const cw = 130;
+  votes.forEach((slot, i) => {
+    const cx = x + pw - cw - i * (cw + 16);
+    g.fillStyle = PLAYER_COLORS[slot];
+    roundRect(g, cx, line - 70, cw, 92, 26); g.fill();
+    g.fillStyle = '#fff';
+    g.textAlign = 'center';
+    g.font = `bold 58px ${FONT}`;
+    g.fillText(`P${slot + 1}`, cx + cw / 2, line);
+  });
 }
 
 function roundRect(g, x, y, w, h, r) {
@@ -195,7 +218,11 @@ export function buildLobbyWorld(lobby, props) {
   const rings = [];
   lobby.platforms.forEach((p, i) => {
     const color = p.kind === 'map' ? MAP_COLORS[i % MAP_COLORS.length] : SPECIAL[p.kind].color;
-    if (p.kind === 'map') p.length = drawPreview(document.createElement('canvas'), p.map).length;
+    if (p.kind === 'map') {
+      // The map's picture, drawn once: for the sign, which is redrawn as the votes change.
+      p.picture = Object.assign(document.createElement('canvas'), { width: PICTURE.w, height: PICTURE.h });
+      p.length = drawPreview(p.picture, p.map).length;
+    }
     const base = new THREE.Mesh(
       new THREE.CylinderGeometry(PLATFORM_RADIUS + 0.2, PLATFORM_RADIUS + 1.2, PLATFORM_HEIGHT, 64),
       new THREE.MeshStandardMaterial({ color, roughness: 0.5 }),
@@ -218,22 +245,25 @@ export function buildLobbyWorld(lobby, props) {
 
     // The sign stands on the far side, facing the middle.
     const out = [Math.sin(p.angle), Math.cos(p.angle)];
-    const sx = p.x + out[0] * (PLATFORM_RADIUS + 2.2);
-    const sz = p.z + out[1] * (PLATFORM_RADIUS + 2.2);
-    const canvas = Object.assign(document.createElement('canvas'), { width: 1024, height: 560 });
+    const away = PLATFORM_RADIUS + 3.5; // far enough back to read the whole sign while parked
+    const sx = p.x + out[0] * away;
+    const sz = p.z + out[1] * away;
+    const canvas = Object.assign(document.createElement('canvas'), SIGN);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 8;
-    const board = new THREE.Mesh(new THREE.PlaneGeometry(9, 4.9), new THREE.MeshBasicMaterial({ map: texture, transparent: true }));
-    board.position.set(sx, 4.6, sz);
+    const [bw, bh] = [8, (8 * SIGN.height) / SIGN.width];
+    const middle = 2.2 + bh / 2; // the sign's bottom edge 2.2 m up, clear of the karts
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), new THREE.MeshBasicMaterial({ map: texture, alphaTest: 0.5 })); // solid, so the posts behind stay hidden
+    board.position.set(sx, middle, sz);
     board.rotation.y = p.angle + Math.PI; // facing the middle
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(9, 4.9), new THREE.MeshStandardMaterial({ color: '#2d2a3a' }));
-    back.position.set(sx + out[0] * 0.02, 4.6, sz + out[1] * 0.02);
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), new THREE.MeshStandardMaterial({ color: '#2d2a3a' }));
+    back.position.set(sx + out[0] * 0.02, middle, sz + out[1] * 0.02);
     back.rotation.y = p.angle;
     const postMaterial = new THREE.MeshStandardMaterial({ color: '#4a4458', roughness: 0.6 });
-    for (const side of [-3.4, 3.4]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 4.6, 10), postMaterial);
-      post.position.set(sx + out[1] * side + out[0] * 0.1, 2.3, sz - out[0] * side + out[1] * 0.1);
+    for (const side of [-3, 3]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, middle, 10), postMaterial);
+      post.position.set(sx + out[1] * side + out[0] * 0.25, middle / 2, sz - out[0] * side + out[1] * 0.25);
       post.castShadow = true;
       group.add(post);
     }
