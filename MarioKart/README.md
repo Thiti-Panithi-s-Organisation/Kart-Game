@@ -84,6 +84,10 @@ setup is needed. A goes, B brakes, LB or RB uses a power-up, LT or RT hops and d
 Start swaps. Set the browser's profile in Touch Bar Panel to **Game feed only**, so the phone doesn't
 also press keys. With motion turned off on the phone, its stick steers.
 
+**Through the TBP Stick.** Turn on **Tilt to steer** in the phone app's settings: the phone then
+puts the wheel angle (30° is full lock) on the right stick's sideways axis, and in a race the right
+stick steers, so tilt works through the stick in any browser, with no setup in the game.
+
 Tilt for a real Joy-Con, Pro Controller or PS pad needs **Chrome or Edge on a computer**: the game reads the controller's motion sensors over
 WebHID, which Safari and Firefox do not have (and no browser's gamepad support passes motion on).
 There, and with any controller without motion sensors, the stick steers. The code is in

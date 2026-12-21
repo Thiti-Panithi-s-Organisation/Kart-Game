@@ -215,7 +215,7 @@ export function feed(pad, r, now) {
   set(4, b.use); set(5, b.use); set(6, b.drift); set(7, b.drift);
   set(8, b.minus || b.swap); set(9, b.plus);
   set(12, b.dup); set(13, b.ddown); set(14, b.dleft); set(15, b.dright);
-  pad.axes = [r.stick[0], r.stick[1], 0, 0];
+  pad.axes = [r.stick[0], r.stick[1], r.right?.[0] ?? 0, r.right?.[1] ?? 0];
   pad.drive = { go: b.go ? 1 : 0, brake: b.brake ? 1 : 0, drift: !!b.drift, use: !!b.use, swap: !!b.swap };
   if (pad.buttons.some((x) => x.pressed)) lastUsed = pad;
   pad.timestamp = now;
