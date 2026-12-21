@@ -9,9 +9,10 @@ import { createMapMaker } from './mapmaker.js';
 const MAX_DRAWN = 10;
 const $ = (id) => document.getElementById(id);
 
-// onRace(map) is called with the winning map.
+// onRace(map) is called with the winning map. onLobby() when it is time to drive into the lobby
+// and vote there (lobby.js); the list of maps here is the other way to vote, and where maps are edited.
 // Before the vote: how many players, then drivers, then vehicles (select.js).
-export function createMenu(onRace) {
+export function createMenu(onRace, onLobby) {
   let drawn = loadDrawn();
   // One vote each: by player seat, the map id they voted for. A player can change it until the race.
   let votes = [];
@@ -24,7 +25,7 @@ export function createMenu(onRace) {
   let was = { go: true, steer: true };
 
   const players = createPlayers();
-  const select = createSelect(players, showVote); // players, drivers and vehicles come first
+  const select = createSelect(players, toLobby); // players, drivers and vehicles come first
   const maps = () => [...BUILT_IN, ...drawn];
   const canvas = $('paper');
   const g = canvas.getContext('2d');
@@ -35,6 +36,18 @@ export function createMenu(onRace) {
     if (revealing) return;
     $('voteView').hidden = $('drawView').hidden = true;
     select.open(at);
+  }
+  // Off to the lobby: the menu closes and the 3D plaza takes over.
+  function toLobby() {
+    if (revealing) return;
+    $('menu').hidden = true;
+    onLobby();
+  }
+  // Opens the menu on one of its screens, from the lobby.
+  function reopen(show) {
+    $('menu').hidden = false;
+    for (const v of ['titleView', 'classView', 'playersView', 'selectView', 'voteView', 'drawView']) $(v).hidden = true;
+    show();
   }
   const selecting = () => !$('titleView').hidden || !$('classView').hidden || !$('playersView').hidden || !$('selectView').hidden;
   let started = false; // the title and the players screen come once; after a race, the drivers
@@ -251,7 +264,7 @@ export function createMenu(onRace) {
       drawn[i] = { ...editing, name, ...items };
       saveDrawn(drawn);
       cursors[0] = BUILT_IN.length + i;
-      showVote();
+      toLobby();
       return;
     }
     if (drawn.length >= MAX_DRAWN) {
@@ -261,10 +274,11 @@ export function createMenu(onRace) {
     drawn.push({ id: `drawn-${Date.now()}`, name, points: result.points, ...items });
     saveDrawn(drawn);
     cursors[0] = maps().length - 1;
-    showVote();
+    toLobby();
   };
   $('clearPaper').onclick = clearPaper;
-  $('toVote').onclick = showVote;
+  $('toVote').onclick = toLobby;
+  $('toLobby').onclick = toLobby;
   $('toDraw').onclick = () => showDraw();
   $('toGarage').onclick = () => showSelect('vehicle');
   $('clearVotes').onclick = () => { if (!revealing) { votes = []; showCounts(); } };
@@ -274,6 +288,11 @@ export function createMenu(onRace) {
     players, // everyone on this computer, player 1 first, with their build and look: see players.js
     get engineClass() { return select.engineClass; }, // how powerful the engines are: classes.js
     isOpen: () => !$('menu').hidden,
+    maps, // every map you can vote for: the built-in ones, then the drawn ones
+    // From the lobby's platforms:
+    showDraw: () => reopen(() => showDraw()),
+    showMaps: () => reopen(showVote),
+    showGarage: () => reopen(() => select.open('vehicle')),
     open() {
       votes = [];
       cursors = [];

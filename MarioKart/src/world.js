@@ -158,7 +158,7 @@ function propMaterial(options = {}) {
 }
 
 // All placed props in one BatchedMesh. items: [{ name, variant, x, y, z, turn, scale, tint }]
-function batchProps(props, items, { shadows = true, ...materialOptions } = {}) {
+export function batchProps(props, items, { shadows = true, ...materialOptions } = {}) {
   if (!items.length) return null;
   const used = new Map();
   let vertices = 0;

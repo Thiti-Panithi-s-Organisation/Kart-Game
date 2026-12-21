@@ -16,6 +16,8 @@ import { GRID_SIZE, makeComputerRacers, drive, resetDriver, setItemRule } from '
 import { createMinimap } from './minimap.js';
 import { createDummies } from './dummies.js';
 import { drawFace } from './face.js';
+import { createLobby, HOLD } from './lobby.js';
+import { buildLobbyWorld } from './lobbyworld.js';
 import { PLAYER_COLORS, lookOf, nameOf } from './players.js';
 
 const STEP = 1 / 120; // physics always runs at this rate, whatever the screen does
@@ -25,7 +27,7 @@ const SMOOTHED = ['x', 'y', 'z', 'heading', 'lean', 'pitch', 'steer', 'speed'];
 const $ = (id) => document.getElementById(id);
 const scene = createScene();
 await scene.ready; // the Blender props
-const menu = createMenu(startRace);
+const menu = createMenu(startRace, openLobby);
 const minimap = createMinimap($('minimap'));
 const dummies = createDummies();
 // A fresh picture each time, so every player's screen can show the same power-up at once.
@@ -45,8 +47,10 @@ let locals = []; // the players on this computer, one screen each, player 1 firs
 let player; // player 1: their best laps are saved, and the menu and panels are theirs
 let huds = []; // each local player's on-screen numbers, by screen
 let clock; // below zero while counting down
+let lobby = null; // while everyone drives round the lobby to vote: { rules, world, time, done }
 
 function startRace(map) {
+  leaveLobby();
   track = createTrack(map);
   cubes = createCubes(track);
   things = [];
@@ -82,9 +86,108 @@ function startRace(map) {
 }
 
 function openMenu() {
+  leaveLobby();
   document.body.classList.remove('racing');
   $('tune').hidden = true; // the sliders belong to a race
   menu.open();
+}
+
+// --- The lobby: drive onto a map's platform and park there to vote (lobby.js) ---
+
+function openLobby() {
+  const entries = [...menu.maps().map((map) => ({ kind: 'map', map })), { kind: 'draw' }, { kind: 'edit' }, { kind: 'garage' }];
+  const rules = createLobby(entries);
+  const world = buildLobbyWorld(rules, scene.props);
+  scene.loadLobby(rules.track, world.group);
+  resetTuning(); // the lobby drives on the normal numbers; the race sets its own
+  drawSliders();
+  const count = menu.players.list.length;
+  locals = menu.players.list.map((p, seat) => {
+    const r = createRacer({ id: `p${seat + 1}`, name: nameOf(p) || `Player ${seat + 1}`, control: 'local', build: p.build, look: lookOf(p), char: p.char });
+    r.seat = seat;
+    r.kart = rules.spawn(seat, count);
+    Object.assign(r, { before: { ...r.kart }, fx: {}, snapCamera: true, lap: 1, lapTime: 0, finished: 0 });
+    return r;
+  });
+  player = locals[0];
+  racers = locals;
+  things = [];
+  scene.setRacers(racers);
+  scene.setScreens(locals.length);
+  makeHuds();
+  lobby = { rules, world, time: 0, done: null };
+  document.body.classList.add('racing', 'lobby');
+  $('tune').hidden = true;
+}
+
+function leaveLobby() {
+  lobby = null;
+  document.body.classList.remove('lobby');
+}
+
+// What a platform that leads elsewhere opens.
+function goFromLobby(kind) {
+  leaveLobby();
+  document.body.classList.remove('racing');
+  if (kind === 'draw') menu.showDraw();
+  else if (kind === 'edit') menu.showMaps();
+  else menu.showGarage();
+}
+
+function stepLobby(inputs) {
+  const { rules } = lobby;
+  for (const r of locals) {
+    r.before = { ...r.kart };
+    const events = stepKart(r.kart, lobby.done ? IDLE : inputs[r.seat], STEP, rules.track, r.T);
+    if (events.landed) r.fx.landed = true;
+    if (events.airJump) r.fx.airJump = true;
+    const hit = rules.keepIn(r.kart);
+    if (hit > 3) { r.fx.bump = hit; rumble(Math.min(1, hit / 20), 120, r.seat); }
+    if (lobby.done) continue;
+    const happened = rules.update(r.seat, r.kart, STEP);
+    if (happened?.go) { goFromLobby(happened.go.kind); return; }
+    if (happened?.voted) {
+      rumble(0.5, 160, r.seat);
+      const won = rules.winner(locals.length);
+      if (won) lobby.done = { ...won, at: lobby.time + 2.2 };
+    }
+  }
+}
+
+function lobbyFrame(dt, inputs) {
+  lobby.time += dt;
+  owed += dt;
+  for (const r of locals) r.T = classTune(tuneFor(tuning, r.build), menu.engineClass);
+  while (owed >= STEP && lobby) {
+    stepLobby(inputs);
+    owed -= STEP;
+  }
+  if (!lobby) return; // drove off to another screen
+  if (lobby.done && lobby.time >= lobby.done.at) { startRace(lobby.done.platform.map); return; }
+  const mix = owed / STEP;
+  scene.render(dt, racers.map((r) => shownKart(r, mix)), locals.map((r) => ({ id: r.id, snapCamera: r.snapCamera })), []);
+  for (const r of locals) { r.snapCamera = false; r.fx = {}; }
+  const seats = locals.map((r) => lobby.rules.seat(r.seat));
+  lobby.world.update(seats, lobby.time);
+  locals.forEach((r, i) => drawLobbyHud(huds[i], seats[i]));
+}
+
+const titleOf = (p) => (p.kind === 'map' ? p.map.name : { draw: 'Draw a map', edit: 'Edit maps', garage: 'Garage' }[p.kind]);
+
+function drawLobbyHud(h, s) {
+  const { done } = lobby;
+  let text;
+  if (done) text = done.tie ? `It's a tie! Lucky pick: ${done.platform.map.name}!` : `The winner is ${done.platform.map.name}!`;
+  else if (s.on && !(s.on.kind === 'map' && s.vote === s.on)) {
+    const filled = Math.min(1, s.held / HOLD);
+    const bar = '■'.repeat(Math.round(filled * 10)) + '□'.repeat(10 - Math.round(filled * 10));
+    text = s.on.kind === 'map' ? `Voting for ${titleOf(s.on)}  ${bar}` : `${titleOf(s.on)}  ${bar}`;
+  } else if (s.vote) {
+    const waiting = locals.filter((r) => !lobby.rules.seat(r.seat).vote).map((r) => `P${r.seat + 1}`);
+    text = `You voted for ${s.vote.map.name}. ${waiting.length ? `Waiting for ${waiting.join(', ')}…` : ''} Park on another map to change it.`;
+  } else text = 'Drive onto a map and park on it to vote.';
+  h.big.textContent = '';
+  if (h.small.textContent !== text) h.small.textContent = text;
 }
 
 function restart() {
@@ -381,9 +484,9 @@ function frame(now) {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
 
-  if (keyPressed('KeyT') && document.body.classList.contains('racing')) toggle('tune');
+  if (keyPressed('KeyT') && document.body.classList.contains('racing') && !lobby) toggle('tune');
   const zero = keyPressed('Digit0') + keyPressed('Numpad0') > 0; // both read, so neither is left waiting
-  if (zero && document.body.classList.contains('racing')) toggleMaxTuning();
+  if (zero && document.body.classList.contains('racing') && !lobby) toggleMaxTuning();
   if (keyPressed('KeyC')) toggle('controller');
   if (keyPressed('KeyG')) toggleGraphics();
   drawPadTest();
@@ -395,6 +498,7 @@ function frame(now) {
   }
   if (mapsPressed) { openMenu(); return; }
   const inputs = locals.map((r) => readInput(r.seat, { driving: true }));
+  if (lobby) { lobbyFrame(dt, inputs); return; }
   if (inputs.some((i) => i.restart)) restart();
 
   owed += dt;
@@ -407,16 +511,7 @@ function frame(now) {
 
   // Draw between the last two physics steps so motion stays smooth on any screen.
   const mix = owed / STEP;
-  const shown = racers.map((r) => {
-    const { kart } = r;
-    return {
-      id: r.id, view: smooth(r, mix), T: r.T, fx: r.fx,
-      boosting: kart.boost > 0 || kart.surge > 0, spin: kart.spinLook, drifting: kart.driftDir !== 0, tier: driftTier(kart), active: kart.active,
-      grounded: kart.grounded, gliding: kart.gliding, looping: !!kart.loop,
-      crashing: !!kart.crash, wrecked: !!kart.crash?.landed,
-      onGrass: kart.onGrass || kart.onDirt, branch: kart.branch, finished: !!r.finished,
-    };
-  });
+  const shown = racers.map((r) => shownKart(r, mix));
   const follow = locals.map((r) => ({ id: r.id, snapCamera: r.snapCamera }));
   scene.render(dt, shown, follow, things);
   for (const r of racers) {
@@ -425,6 +520,18 @@ function frame(now) {
   }
 
   drawHud();
+}
+
+// What the scene needs to draw one kart (scene.js render).
+function shownKart(r, mix) {
+  const { kart } = r;
+  return {
+    id: r.id, view: smooth(r, mix), T: r.T, fx: r.fx,
+    boosting: kart.boost > 0 || kart.surge > 0, spin: kart.spinLook, drifting: kart.driftDir !== 0, tier: driftTier(kart), active: kart.active,
+    grounded: kart.grounded, gliding: kart.gliding, looping: !!kart.loop,
+    crashing: !!kart.crash, wrecked: !!kart.crash?.landed,
+    onGrass: kart.onGrass || kart.onDirt, branch: kart.branch, finished: !!r.finished,
+  };
 }
 
 function smooth({ kart, before }, mix) {
