@@ -65,12 +65,31 @@ flat on a canvas, for the minimap and player tags.
 
 ## Controller
 
-One Joy-Con's worth of buttons is enough. The **stick drives**: push it any way but back to go
-(flat sideways still goes full speed), pull it back to brake. **L or R** uses a power-up, **ZL or
-ZR** hops and drifts, and **+ or -** swaps the two power-ups (+ starts a race from the menus but
-never restarts one). On the menus the stick only
-moves the cursor and the bottom/right buttons confirm and go back. A controller taught with
-**Teach buttons** keeps its old taught layout.
+Only buttons drive: **A goes, B brakes** (✕ goes and □ or ○ brakes on PlayStation), **L or R** uses a
+power-up, **ZL or ZR** hops and drifts, and **+ or -** swaps the two power-ups (+ starts a race from
+the menus but never restarts one). The stick never drives; on the menus it moves the cursor.
+
+**Tilt steering.** Hold a motion controller like a steering wheel and turn it to steer: a single
+Joy-Con held sideways, a Pro Controller, or a PS4/PS5 pad. Press **C**, then **Connect motion
+controller**, and pick it (once; after that it reconnects by itself). The first time, it asks you to
+hold it level and then turn it right, so it learns which way is right for how you hold it. A 30°
+turn is full lock, and whatever angle you hold while the lights count down becomes straight ahead.
+**Set up tilt again** redoes the setup. On a sideways Joy-Con the right-hand button goes, the bottom one
+brakes, **SR** hops and drifts, **SL** uses a power-up, and + or - swaps.
+
+**Phone controller (Touch Bar Panel).** The phone controller app works in **every browser**: Touch
+Bar Panel sends its game feed to the page over a WebSocket on this Mac (ws://127.0.0.1:47331), and
+the game picks it up by itself (`src/feed.js`). Hold the phone like a steering wheel and tilt it; no
+setup is needed. A goes, B brakes, LB or RB uses a power-up, LT or RT hops and drifts, and Back or
+Start swaps. Set the browser's profile in Touch Bar Panel to **Game feed only**, so the phone doesn't
+also press keys. With motion turned off on the phone, its stick steers.
+
+Tilt for a real Joy-Con, Pro Controller or PS pad needs **Chrome or Edge on a computer**: the game reads the controller's motion sensors over
+WebHID, which Safari and Firefox do not have (and no browser's gamepad support passes motion on).
+There, and with any controller without motion sensors, the stick steers. The code is in
+`src/motion.js`.
+
+A controller taught with **Teach buttons** keeps its old taught layout.
 
 ## Power-ups
 

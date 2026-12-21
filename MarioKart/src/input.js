@@ -1,8 +1,12 @@
 // Turns a controller or the keyboard into { steer, go, brake, hop, drift, use, swap }.
-// On the keyboard hop and drift are separate keys. A controller needs no more buttons than a
-// Joy-Con: the stick drives (push to go, pull back to brake), L or R uses a power-up, ZL or ZR hops
-// and drifts, and + or - swaps the two power-ups. Controllers the browser does not
-// recognise can be taught with learn(); a taught controller keeps the buttons it was taught.
+// On the keyboard hop and drift are separate keys. On a controller only buttons drive: go and
+// brake are face buttons, L or R uses a power-up, ZL or ZR hops and drifts, and + or - swaps the
+// two power-ups. A motion controller (motion.js: Joy-Con held sideways, Pro Controller, PS4/PS5)
+// steers by tilting like a wheel; any other controller steers with the stick. Controllers the
+// browser does not recognise can be taught with learn(); a taught one keeps the buttons it was taught.
+
+import { pads as motionPads, sameAsMotion } from './motion.js';
+import './feed.js'; // the phone controller's game feed (Touch Bar Panel)
 
 const KEY = 'kart-pads';
 const DEAD_ZONE = 0.12;
@@ -12,17 +16,15 @@ const DEAD_ZONE = 0.12;
 // back on the menus.
 const STANDARD = {
   steer: [{ axis: 0, rest: 0, sign: 1 }],
-  throttle: { axis: 1, rest: 0, sign: -1 }, // stick up is go
   go: [{ button: 0 }],
   brake: [{ button: 1 }],
   drift: [{ button: 6 }, { button: 7 }], // ZL and ZR hop and drift
   use: [{ button: 4 }, { button: 5 }], // L and R use a power-up
   swap: [{ button: 8 }, { button: 9 }], // - and + trade your two power-ups round
 };
-
-// Stick pulled back further than this (of its full reach) brakes; anywhere else pushed out goes.
-// So steering hard with the stick flat sideways keeps full speed.
-const BRAKE_PULL = 0.55;
+// Nintendo pads have A on the right and B at the bottom, so A goes (and confirms), as on a Switch.
+// Then A = go, B = brake on both Nintendo and Xbox pads.
+const NINTENDO = { ...STANDARD, go: [{ button: 1 }], brake: [{ button: 0 }] };
 
 export const LEARN_STEPS = [
   ['steer', 'Push the stick all the way RIGHT'],
@@ -66,7 +68,7 @@ function padKey(id) {
 // when it knows the controller, else the last buttons anybody taught (most people have one pad).
 function mapFor(pad) {
   return saved[padKey(pad.id)] || saved[pad.id]
-    || (pad.mapping === 'standard' ? STANDARD : saved.last || STANDARD);
+    || (pad.mapping === 'standard' ? (/^usb:057e:/.test(padKey(pad.id)) ? NINTENDO : STANDARD) : saved.last || STANDARD);
 }
 
 // --- Who holds what ---
@@ -92,7 +94,18 @@ export function setSeats(list) {
   seats = list.map((s) => ({ ...s }));
 }
 
-const connected = () => [...navigator.getGamepads()].filter((p) => p && p.connected);
+// Every controller: the browser's, minus any that are open as motion controllers (one controller
+// is one player), plus the motion controllers. Those borrow the browser pad's rumble.
+function connected() {
+  const list = [];
+  for (const p of navigator.getGamepads()) {
+    if (!p || !p.connected) continue;
+    const twin = sameAsMotion(p);
+    if (twin) twin.vibrationActuator = p.vibrationActuator || null;
+    else list.push(p);
+  }
+  return list.concat(motionPads.filter((p) => p.connected));
+}
 const takenPads = () => new Set(seats.filter((s) => typeof s.pad === 'number').map((s) => s.pad));
 
 // The controller for a seat. For player 1 alone ('rest'): the last one somebody pressed a button
@@ -143,7 +156,23 @@ export function readInput(slot = 0, { driving = false } = {}) {
   if (!pad) return out;
   if (learning && slot <= 0) { updateLearning(pad); return { ...out, steer: 0, go: 0, brake: 0, hop: false, drift: false, use: false, swap: false }; }
 
-  const map = mapFor(pad);
+  if (pad.motion && driving) {
+    // Tilt steers; the stick and d-pad do nothing in a race. Buttons drive.
+    const d = pad.drive;
+    // A phone sending no motion steers with its stick.
+    const stickX = Math.abs(pad.axes[0]) < DEAD_ZONE ? 0 : pad.axes[0];
+    out.steer = Math.max(-1, Math.min(1, out.steer + (pad.hasMotion === false ? stickX : pad.tilt)));
+    out.go = Math.max(out.go, d.go);
+    out.brake = Math.max(out.brake, d.brake);
+    out.hop = out.hop || d.drift;
+    out.drift = out.drift || d.drift;
+    out.use = out.use || d.use;
+    out.swap = out.swap || d.swap;
+    startWasDown.set(pad.index, !!pad.buttons[9]?.pressed);
+    return out;
+  }
+
+  const map = pad.motion ? STANDARD : mapFor(pad); // a motion pad's buttons are laid out already
   const raw = read(pad, map.steer[0]);
   // Ignore tiny stick wobble, and be gentle near the middle for small corrections.
   const size = Math.abs(raw);
@@ -158,18 +187,13 @@ export function readInput(slot = 0, { driving = false } = {}) {
   }
   out.go = Math.max(out.go, Math.min(1, strongest(pad, map.go)));
   out.brake = Math.max(out.brake, Math.min(1, strongest(pad, map.brake)));
-  if (driving && map.throttle) {
-    const pull = read(pad, map.throttle); // 1 = pushed up, -1 = pulled back
-    const reach = Math.min(1, Math.hypot(raw, pull));
-    if (-pull > BRAKE_PULL) out.brake = Math.max(out.brake, Math.min(1, (-pull - BRAKE_PULL) / (0.95 - BRAKE_PULL)));
-    else if (reach > DEAD_ZONE) out.go = Math.max(out.go, Math.min(1, (reach - DEAD_ZONE) / (0.5 - DEAD_ZONE)));
-  }
   const shoulder = strongest(pad, map.drift) > 0.4;
   out.hop = out.hop || shoulder;
   out.drift = out.drift || shoulder;
   // Controllers taught before power-ups existed have no button for these yet.
   out.use = out.use || strongest(pad, map.use || []) > 0.4;
-  out.swap = out.swap || (driving || !map.throttle ? strongest(pad, map.swap || []) > 0.4 : false);
+  // On the menus + and - are for starting a race, not swapping.
+  out.swap = out.swap || (driving || (map !== STANDARD && map !== NINTENDO) ? strongest(pad, map.swap || []) > 0.4 : false);
   return out;
 }
 
@@ -185,18 +209,19 @@ export function rumble(strength, ms, slot = 0) {
 // the left of the keyboard (WASD) or Right Shift for the right (the arrows).
 export const CLAIM_KEYS = { Space: 'left', ShiftRight: 'right' };
 const goWasDown = new Map(); // by controller index
+const goDown = (pad) => strongest(pad, (pad.motion ? STANDARD : mapFor(pad)).go || [{ button: 0 }]) > 0.5;
 
 // Forget presses made before the players screen opened, so they do not take a seat.
 export function startClaiming() {
   for (const code of Object.keys(CLAIM_KEYS)) justPressed.delete(code);
-  for (const pad of connected()) goWasDown.set(pad.index, !!pad.buttons[0]?.pressed);
+  for (const pad of connected()) goWasDown.set(pad.index, goDown(pad));
 }
 
 // One new press: { pad } or { keys }, or null. Call every frame while seats are being taken.
 export function claimPressed() {
   let found = null;
   for (const pad of connected()) {
-    const down = !!pad.buttons[0]?.pressed;
+    const down = goDown(pad);
     if (down && !goWasDown.get(pad.index)) found ??= { pad: pad.index };
     goWasDown.set(pad.index, down);
   }
@@ -209,6 +234,7 @@ export function describeSeat(seat) {
   const pads = connected();
   const named = (i) => {
     const pad = pads.find((p) => p.index === i);
+    if (pad?.motion) return `${pad.name} (tilt)`;
     return pad ? `Controller ${i + 1}` : `Controller ${i + 1} (unplugged)`;
   };
   const keysName = { all: 'Keyboard', left: 'Keyboard WASD', right: 'Keyboard arrows' }[seat.keys];
