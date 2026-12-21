@@ -65,7 +65,7 @@ flat on a canvas, for the minimap and player tags.
 
 ## Controller
 
-Only buttons drive: **A goes, B brakes** (✕ goes and □ or ○ brakes on PlayStation), **L or R** uses a
+Only buttons drive: the **bottom face button goes, the right one brakes** (A and B on an Xbox-style pad or the phone, ✕ and ○ on PlayStation; the same spots on a Switch pad), **L or R** uses a
 power-up, **ZL or ZR** hops and drifts, and **+ or -** swaps the two power-ups (+ starts a race from
 the menus but never restarts one). The stick never drives; on the menus it moves the cursor.
 

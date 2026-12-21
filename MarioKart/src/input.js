@@ -22,9 +22,6 @@ const STANDARD = {
   use: [{ button: 4 }, { button: 5 }], // L and R use a power-up
   swap: [{ button: 8 }, { button: 9 }], // - and + trade your two power-ups round
 };
-// Nintendo pads have A on the right and B at the bottom, so A goes (and confirms), as on a Switch.
-// Then A = go, B = brake on both Nintendo and Xbox pads.
-const NINTENDO = { ...STANDARD, go: [{ button: 1 }], brake: [{ button: 0 }] };
 
 export const LEARN_STEPS = [
   ['steer', 'Push the stick all the way RIGHT'],
@@ -68,7 +65,7 @@ function padKey(id) {
 // when it knows the controller, else the last buttons anybody taught (most people have one pad).
 function mapFor(pad) {
   return saved[padKey(pad.id)] || saved[pad.id]
-    || (pad.mapping === 'standard' ? (/^usb:057e:/.test(padKey(pad.id)) ? NINTENDO : STANDARD) : saved.last || STANDARD);
+    || (pad.mapping === 'standard' ? STANDARD : saved.last || STANDARD);
 }
 
 // --- Who holds what ---
@@ -201,7 +198,7 @@ export function readInput(slot = 0, { driving = false } = {}) {
   // Controllers taught before power-ups existed have no button for these yet.
   out.use = out.use || strongest(pad, map.use || []) > 0.4;
   // On the menus + and - are for starting a race, not swapping.
-  out.swap = out.swap || (driving || (map !== STANDARD && map !== NINTENDO) ? strongest(pad, map.swap || []) > 0.4 : false);
+  out.swap = out.swap || (driving || map !== STANDARD ? strongest(pad, map.swap || []) > 0.4 : false);
   return out;
 }
 
