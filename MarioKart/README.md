@@ -26,13 +26,13 @@ jump (a hop or an air jump) kicks you forwards a little, at most once a second.
 
 ## Your driver
 
-Pick **Custom** on the driver screen to make your own: a name, a body (Blob, Bean, Cube, Round), a skin colour, eyes
+Pick **Custom** on the driver screen to make your own look: a body (Blob, Bean, Cube, Round), a skin colour, eyes
 (one, two, three, a visor, sleepy, grumpy or specs) and a hat (antenna, cap, beanie, crown, horns,
 propeller, headphones, bow, sprout or nothing), a mouth, and an outfit (jersey, puffer, overalls,
 dress, scarf, robot, hoodie, cardigan, apron or nothing) in any colour. On the vehicle screen you
 can repaint the kart: a main colour and a trim colour, or keep it as built. **Surprise me** makes a
-random custom driver and keeps your name. The look is only for show; it does
-not change the stats.
+random custom driver. The look is only for show; it does
+not change the stats, and your name comes from your account (see Accounts).
 
 The look is a small set of ids (`src/character.js`), saved on this computer and ready to send to
 other players later: `toWire()` packs a racer (look and parts), and `fromWire()` checks one that
@@ -160,24 +160,78 @@ anywhere off it, grass or dirt, slows you down.
    lead to **Draw a map**, **Edit maps** (the list of maps, where you can also vote with cards) and
    the **Garage**.
 
-## World leaderboard
+## Accounts
 
-Press **L** (or the Leaderboard button) for the 50 fastest laps in the world on each built-in map,
-per engine class: each player's best lap, fastest first, with yours highlighted. Player 1 can type
-the name they go by on the board; everyone else goes by their driver's name. A lap counts when the
-sliders are normal (split screen's sharper steering is fine) and the kart is not maxed out with Z.
-Drawn maps are not ranked, since nobody else has them. When a lap goes on the board your screen
-shows its world place, and the results show the map's record.
+Press **L** or **O** and **Sign in with Google**. The first time, pick the name you go by (2 to 16
+letters, nobody else can have it). That name is who you are everywhere: over your kart, on the
+results, on the world leaderboards and in online rooms. Signed out, you race as Guest; split-screen
+friends on the same computer race as Guest 2, 3 and 4. The driver you pick (Sprocket, Pip, your own
+custom one...) is only how you look. Computer racers keep the roster drivers' names.
 
-The times are kept in a free [Supabase](https://supabase.com) project. To switch it on:
+## World leaderboards
 
-1. Make a Supabase project, open its **SQL Editor**, paste in `tools/leaderboard.sql` and run it.
-2. In **Project Settings → API keys**, copy the **Project URL** and the **publishable key**
-   (`sb_publishable_…`) into `CONFIG` at the top of `src/leaderboard.js`.
+Press **L** for two boards on each built-in map, per engine class, top 50 each:
 
-The publishable key is meant to be public: the database only lets the page read times and add
-new ones. There is no game server checking laps, so a determined player could send a made-up time
-from the browser console; you can delete rows in the Supabase dashboard (Table Editor → laps).
+- **Best lap**: each account's fastest single lap.
+- **Best race**: each account's fastest whole race, from the start lights to the finish line.
+
+There is one row per account, its best, so one very good player shows once and does not fill the
+board. Only signed-in players can add times (player 1, the account holder; online races count too).
+A time counts when the sliders are normal (split screen's sharper steering is fine) and the kart is
+not maxed out with Z; a race counts only if that was true for the whole race. Drawn maps are not
+ranked. When a time goes on a board your screen shows its world place, and the results show the
+map's race and lap records.
+
+## Online
+
+Press **O** (or the Online button). Online needs an account.
+
+- **Host a room**: you get a five-letter code. Send it to your friends.
+- **Join**: type a friend's code.
+
+Up to six people in a room; computer racers fill the other places of the 10. While you wait you can
+change your driver and vehicle on the menus. The host picks the map (built-in or one they drew) and
+the engine class and presses **Start race**. In a race the host's Start or R restarts it for everyone
+and M takes everyone back to the room; a guest's M leaves the room. Someone who joins during a race
+races in the next one. Online races are all on normal numbers: no tuning sliders, and a maxed-out
+kart goes back to normal.
+
+How it works: the room is found through a Supabase Realtime channel, and then the race goes directly
+between the players' browsers (WebRTC), so it does not use up Supabase's message quota. Every
+player drives their own kart on their own computer and sends where it is 20 times a second; the host
+also drives the computer racers. The other karts are drawn a tenth of a second behind, smoothly. A
+power-up used anywhere is played out on every computer from the same spot, and only the computer
+that drives a kart decides whether something hit it. Each player's own computer decides their
+times; there is no game server checking them.
+
+Some strict networks (some mobile and office networks) block direct connections. Then that player's
+messages go through the Realtime channel instead, at 10 a second, and their kart may look jumpier
+(the room shows "relayed"). A TURN server fixes that: add one to `iceServers` in `src/config.js`
+(Cloudflare's TURN service has a free tier).
+
+**Trying it without Supabase:** open two tabs at `http://localhost:8123/?net=local&name=Ann` and
+`?net=local&name=Bob`. They get made-up accounts and find each other's rooms inside this browser.
+
+## Setting up Supabase (accounts, leaderboards, online)
+
+Everything runs on one free [Supabase](https://supabase.com) project. The URL and publishable key
+are in `src/config.js`. The publishable key is meant to be public: row-level security decides what
+it may do.
+
+1. **Database.** SQL Editor, New query, paste in `tools/leaderboard.sql`, Run. It is safe to run
+   again, and it upgrades the first, anonymous leaderboard in place (old laps stay in the table but
+   are not shown, since they belong to no account).
+2. **Google sign-in.** In Google Cloud Console make an OAuth client (type Web application) with
+   the authorised redirect URI `https://<project>.supabase.co/auth/v1/callback`. In Supabase,
+   Authentication → Sign In / Providers → Google: turn it on and paste the client ID and secret.
+3. **Where players come back to.** Authentication → URL Configuration: set the Site URL to the
+   game's address (the GitHub Pages one) and add it, and `http://localhost:8123/`, to the Redirect
+   URLs.
+4. **Online rooms.** Realtime → Settings: turn off "Allow public access", so only signed-in players
+   can open rooms (the SQL already lets them use channels named `kart-room-…`).
+
+Do steps 1 to 3 before this version reaches the live site: the game expects the new tables.
+Times are only as honest as the players' browsers; you can delete rows in the Table Editor.
 
 ## Computer racers
 
@@ -250,7 +304,13 @@ Fix one by moving the two parts of the road further apart, not by changing the j
 | `src/maps.js` | The built-in maps, and turning drawings into tracks |
 | `src/menu.js` | The draw screen and the list of maps before a race (one vote each) |
 | `src/lobby.js` | The lobby's rules: the ring of platforms, open ground to drive on, voting by parking |
-| `src/leaderboard.js` | The world leaderboard: sends laps to Supabase and reads the top 50 (set-up in `tools/leaderboard.sql`) |
+| `src/config.js` | The Supabase project, the TURN/STUN servers, and the `?net=local` test mode |
+| `src/account.js` | Accounts: Google sign-in through Supabase, and the name each player goes by |
+| `src/accountui.js` | The sign-in and name line in the leaderboard and online panels |
+| `src/leaderboard.js` | The world leaderboards (best lap, best race): sends times and reads the top 50 (set-up in `tools/leaderboard.sql`) |
+| `src/net.js` | Online rooms: codes, finding each other on a Realtime channel, direct WebRTC connections, relaying when those fail |
+| `src/online.js` | Online races: who drives which kart, sending and smoothing kart positions, power-ups across computers |
+| `src/onlineui.js` | The Online panel: host, join, who is in, map and class, start |
 | `src/lobbyworld.js` | The lobby in 3D: plaza, fence, platforms with each map on top, signs with the votes |
 | `src/track.js` | Builds a smooth road from a map's points |
 | `src/input.js` | Controller and keyboard, and which player each one belongs to |
@@ -281,5 +341,7 @@ Add `--preview out.png` to either script to render a picture of what it made.
 
 ## Ideas for later
 
+- Online with strangers: a public queue that fills rooms
+- Voting for the map in the 3D lobby online (the host picks it for now)
 - Coins
 - Sound and music

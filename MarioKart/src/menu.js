@@ -287,6 +287,7 @@ export function createMenu(onRace, onLobby) {
   return {
     players, // everyone on this computer, player 1 first, with their build and look: see players.js
     get engineClass() { return select.engineClass; }, // how powerful the engines are: classes.js
+    maps, // the built-in maps and the ones drawn here
     isOpen: () => !$('menu').hidden,
     maps, // every map you can vote for: the built-in ones, then the drawn ones
     // From the lobby's platforms:

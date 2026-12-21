@@ -27,7 +27,6 @@ const $ = (id) => document.getElementById(id);
 const DRIVERS = [...ROSTER, CUSTOM];
 const DRIVER_ROWS = [
   { key: 'char', title: 'Driver' },
-  { key: 'name', title: 'Name', custom: true },
   { key: 'body', title: 'Body', custom: true },
   { key: 'skin', title: 'Skin', custom: true },
   { key: 'eyes', title: 'Eyes', custom: true },
