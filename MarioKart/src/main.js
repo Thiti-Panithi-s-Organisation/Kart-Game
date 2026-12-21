@@ -4,7 +4,7 @@ import { createTrack } from './track.js';
 import { stepKart, driftTier, LOOP_SAFE_SPEED } from './kart.js';
 import { readInput, keyPressed, getPad, rumble, learn, stopLearning, forgetPad } from './input.js';
 import * as motion from './motion.js';
-import { tuning, DEFAULTS, SLIDERS, resetTuning, isTuned, isMaxed, maxTuning } from './tuning.js';
+import { tuning, DEFAULTS, SLIDERS, resetTuning, isTuned, isMaxed, maxTuning, splitScreenSteering, isSplitScreenSteering } from './tuning.js';
 import { createScene, layout } from './scene.js';
 import { createMenu } from './menu.js';
 import { tuneFor } from './garage.js';
@@ -57,9 +57,9 @@ function startRace(map) {
   best = Number(localStorage.getItem(bestKey)) || 0;
   scene.load(track, cubes, map.biome);
   // Every race from the menus starts on the normal numbers; slider play lasts one race.
-  // Split screen (two or more players here) starts maxed out instead. 0 still goes back to normal.
+  // Split screen (two or more players here) starts with the steering 30% sharper, the rest normal.
   resetTuning();
-  if (menu.players.list.length > 1) maxTuning();
+  if (menu.players.list.length > 1) splitScreenSteering();
   drawSliders();
   // Everyone on this computer, one screen each.
   locals = menu.players.list.map((p, seat) => {
@@ -180,9 +180,8 @@ function feel(r, events, got) {
 
 function countLap(r) {
   if (r.finished || r.kart.travel < r.lap * track.length) return;
-  // The best lap on this computer: any player sitting at it can set it, but not with a tuned or
-  // maxed-out kart, so a record is always one you can beat on the normal numbers.
-  if (r.control === 'local' && !isTuned() && !r.build.maxed && (!best || r.lapTime < best)) {
+  // The best lap on this computer: any player sitting at it can set it.
+  if (r.control === 'local' && (!best || r.lapTime < best)) {
     best = r.lapTime;
     localStorage.setItem(bestKey, String(best));
   }
@@ -318,7 +317,9 @@ function drawSliders() {
 // While the sliders are off normal, say so, and how to get back.
 function showTuned() {
   $('tuned').hidden = !isTuned();
-  $('tuned').textContent = isMaxed() ? 'Maxed-out kart: 0 to go back to normal' : 'Tuned kart: T to change, or Back to normal';
+  $('tuned').textContent = isMaxed() ? 'Maxed-out kart: 0 to go back to normal'
+    : isSplitScreenSteering() ? 'Split screen: steering +30% (T to change)'
+    : 'Tuned kart: T to change, or Back to normal';
 }
 
 // 0 in a race: every slider to its best, or back to normal if they already are.

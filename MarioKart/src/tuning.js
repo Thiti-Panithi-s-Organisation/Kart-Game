@@ -69,6 +69,21 @@ export function maxTuning() {
   Object.assign(tuning, best());
 }
 
+// Split screen (two or more players on this computer) starts with the steering sliders 30% above
+// normal: how sharp you can turn, how fast the wheels follow, how hard the tyres can corner (which
+// caps turning at speed), and drift steering. Speed, boost and the rest stay normal.
+const STEERING = ['turn', 'steerRate', 'cornerGrip', 'driftTurn'];
+const SPLIT_STEERING = 1.3;
+const splitSteer = (key) => Math.round(DEFAULTS[key] * SPLIT_STEERING * 1000) / 1000;
+
+export function splitScreenSteering() {
+  for (const key of STEERING) tuning[key] = splitSteer(key);
+}
+
+export function isSplitScreenSteering() {
+  return Object.keys(DEFAULTS).every((k) => tuning[k] === (STEERING.includes(k) ? splitSteer(k) : DEFAULTS[k]));
+}
+
 export function resetTuning() {
   Object.assign(tuning, DEFAULTS);
 }
