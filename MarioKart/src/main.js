@@ -8,8 +8,8 @@ import { tuning, DEFAULTS, SLIDERS, resetTuning, isTuned, isMaxed, maxTuning, sp
 import { createScene, layout } from './scene.js';
 import { createMenu } from './menu.js';
 import { tuneFor } from './garage.js';
-import { classTune } from './classes.js';
-import { lapsFor } from './maps.js';
+import { classTune, CLASSES } from './classes.js';
+import { lapsFor, BUILT_IN } from './maps.js';
 import { POWERS, createCubes, stepCubes, pickUp, drawIcon, bandFor, useItem, stepThings, aiItemRule, aiSeekBox } from './powers.js';
 import { createRacer, lineUp, IDLE } from './racers.js';
 import { GRID_SIZE, makeComputerRacers, drive, resetDriver, setItemRule } from './ai.js';
@@ -19,6 +19,7 @@ import { drawFace } from './face.js';
 import { createLobby, HOLD } from './lobby.js';
 import { buildLobbyWorld } from './lobbyworld.js';
 import { PLAYER_COLORS, lookOf, nameOf } from './players.js';
+import * as board from './leaderboard.js';
 
 const STEP = 1 / 120; // physics always runs at this rate, whatever the screen does
 const COUNTDOWN = 3;
@@ -40,6 +41,7 @@ let cubes;
 let things = []; // what racers have thrown or dropped on the road (powers.js)
 let race = null; // { racers, places, things, track }: what the power-ups need to know, each step
 let laps;
+let raceMap; // the map being raced, for the world leaderboard
 let bestKey; // each map keeps its own record
 let best;
 let racers = []; // everyone in the race, in grid order
@@ -52,6 +54,7 @@ let lobby = null; // while everyone drives round the lobby to vote: { rules, wor
 function startRace(map) {
   leaveLobby();
   track = createTrack(map);
+  raceMap = map;
   cubes = createCubes(track);
   things = [];
   laps = lapsFor(track.length);
@@ -196,6 +199,7 @@ function restart() {
     if (r.ai) resetDriver(r);
     r.fx = {};
     r.snapCamera = true;
+    r.lapTuned = false;
   });
   for (const c of cubes) c.wait = 0;
   things.length = 0;
@@ -233,8 +237,10 @@ function step(inputs) {
   dummies.step(STEP);
   if (racers.some((r) => !r.finished)) stepCubes(cubes, STEP);
   race = { racers, places: places(), things, track };
+  const fair = fairTuning();
   for (const r of racers) {
     r.lapTime += STEP;
+    if (!fair) r.lapTuned = true;
     if (r.control === 'ai' && !r.finished) {
       aiSeekBox(r, cubes, track);
       drive(r, track, racers, STEP, locals);
@@ -288,7 +294,9 @@ function countLap(r) {
     best = r.lapTime;
     localStorage.setItem(bestKey, String(best));
   }
+  if (r.control === 'local') toWorldBoard(r);
   r.lapTime = 0;
+  r.lapTuned = !fairTuning();
   if (r.lap === laps) r.finished = clock;
   else r.lap++;
 }
@@ -335,6 +343,7 @@ function drawBoard(place, show) {
   const order = [...place.keys()].sort((a, b) => place.get(a) - place.get(b));
   const key = order.map((r) => `${r.id}:${r.finished}`).join();
   if (key === boardKey) return;
+  if (!boardKey) showWorldLine();
   boardKey = key;
   const winner = order[0].finished;
   $('boardRows').replaceChildren(...order.map((r, i) => {
@@ -364,7 +373,8 @@ function drawScreenHud(h, r, place, everyoneDone) {
   h.speed.textContent = Math.round(Math.abs(kart.speed) * 3);
   h.lap.textContent = `Lap ${lap}/${laps}`;
   h.time.textContent = time(finished || Math.max(0, clock));
-  h.best.textContent = best ? `Best lap ${time(best)}` : '';
+  const world = r.worldNote && r.worldNote.until > performance.now() ? ` · ${r.worldNote.text}` : '';
+  h.best.textContent = (best ? `Best lap ${time(best)}` : '') + world;
   h.place.textContent = racers.length > 1 ? ordinal(place) : '';
 
   // Two slots: the big one is used next, the small one moves up after it (or swap them round).
@@ -433,7 +443,7 @@ function toggleMaxTuning() {
 
 function toggle(id) {
   const opening = $(id).hidden;
-  $('tune').hidden = $('controller').hidden = true;
+  $('tune').hidden = $('controller').hidden = $('leaders').hidden = true;
   $(id).hidden = !opening;
   if ($('controller').hidden) stopLearning();
 }
@@ -457,6 +467,7 @@ $('gfxButton').onclick = toggleGraphics;
 $('tuneButton').onclick = () => toggle('tune');
 $('mapsButton').onclick = () => { if (!menu.isOpen()) openMenu(); };
 $('padButton').onclick = () => toggle('controller');
+$('leadersButton').onclick = toggleLeaders;
 $('resetTuning').onclick = () => { resetTuning(); drawSliders(); };
 $('learn').onclick = () => {
   if (getPad()?.motion) $('prompt').textContent = 'A motion controller knows its buttons already.';
@@ -488,6 +499,7 @@ function frame(now) {
   const zero = keyPressed('Digit0') + keyPressed('Numpad0') > 0; // both read, so neither is left waiting
   if (zero && document.body.classList.contains('racing') && !lobby) toggleMaxTuning();
   if (keyPressed('KeyC')) toggle('controller');
+  if (keyPressed('KeyL')) toggleLeaders();
   if (keyPressed('KeyG')) toggleGraphics();
   drawPadTest();
   const mapsPressed = keyPressed('KeyM');
@@ -541,6 +553,99 @@ function smooth({ kart, before }, mix) {
   for (const k of SMOOTHED) view[k] = before[k] + (kart[k] - before[k]) * mix;
   return view;
 }
+
+// --- The world leaderboard: everybody's fastest laps, top 50 per built-in map and class (leaderboard.js) ---
+
+// Laps count for the world when the sliders are normal (or split screen's sharper steering) and
+// the kart is not maxed out with Z.
+const fairTuning = () => !isTuned() || isSplitScreenSteering();
+const ranked = () => raceMap && BUILT_IN.some((m) => m.id === raceMap.id);
+// Player 1 can pick the name they go by on the board; everyone else goes by their driver's name.
+const worldName = (r) => (r === player && board.boardName()) || r.name;
+const BESTS_KEY = 'kart-board-bests';
+
+// A player finished a lap: send it if it is their best on this map and class so far.
+async function toWorldBoard(r) {
+  if (!board.ready() || !ranked() || r.lapTuned || r.build?.maxed) return;
+  const map = raceMap.id;
+  const cls = menu.engineClass.id;
+  const name = worldName(r);
+  const key = `${map}/${cls}/${board.cleanName(name).toLowerCase()}`;
+  let bests = {};
+  try { bests = JSON.parse(localStorage.getItem(BESTS_KEY)) || {}; } catch { /* start fresh */ }
+  if (bests[key] && bests[key] <= r.lapTime) return;
+  bests[key] = r.lapTime;
+  try { localStorage.setItem(BESTS_KEY, JSON.stringify(bests)); } catch { /* storage blocked */ }
+  const seconds = r.lapTime;
+  await board.sendLap({ map, cls, name, seconds });
+  try {
+    const rows = await board.topLaps(map, cls);
+    const at = rows.findIndex((row) => board.isMine(row) && row.ms === Math.round(seconds * 1000));
+    r.worldNote = { text: at >= 0 ? `World #${at + 1}!` : 'New best lap', until: performance.now() + 6000 };
+  } catch { /* offline: it is sent next time */ }
+}
+
+// Under the results: the record on this map, and where to see the rest.
+async function showWorldLine() {
+  const line = $('worldLine');
+  line.textContent = '';
+  if (!board.ready() || !ranked()) return;
+  const map = raceMap.id;
+  try {
+    const rows = await board.topLaps(map, menu.engineClass.id);
+    if (raceMap?.id !== map) return;
+    line.textContent = rows.length
+      ? `World record: ${time(rows[0].ms / 1000)} by ${rows[0].name}. L for the top ${board.SHOWN}.`
+      : 'No world times on this map yet: set the first!';
+  } catch { /* offline */ }
+}
+
+let leaderMap = BUILT_IN[0].id;
+let leaderClass = CLASSES[1].id;
+function toggleLeaders() {
+  const opening = $('leaders').hidden;
+  toggle('leaders');
+  if (!opening) return;
+  if (ranked()) leaderMap = raceMap.id;
+  leaderClass = menu.engineClass.id;
+  $('boardName').value = board.boardName();
+  $('boardName').placeholder = (player && player.name) || nameOf(menu.players.list[0]) || 'Your name';
+  drawLeaders();
+}
+
+let leaderAsk = 0;
+async function drawLeaders() {
+  const tabs = (list, chosen, pick) => list.map((it) => {
+    const b = Object.assign(document.createElement('button'), { textContent: it.name });
+    b.setAttribute('aria-pressed', it.id === chosen);
+    b.onclick = () => { pick(it.id); drawLeaders(); };
+    return b;
+  });
+  $('leaderMaps').replaceChildren(...tabs(BUILT_IN, leaderMap, (id) => { leaderMap = id; }));
+  $('leaderClasses').replaceChildren(...tabs(CLASSES, leaderClass, (id) => { leaderClass = id; }));
+  const note = $('leaderNote');
+  const rows = $('leaderRows');
+  rows.replaceChildren();
+  if (!board.ready()) { note.textContent = 'The world leaderboard is not switched on yet (see tools/leaderboard.sql).'; return; }
+  note.textContent = 'Loading…';
+  const ask = ++leaderAsk;
+  let list;
+  try { list = await board.topLaps(leaderMap, leaderClass); } catch { if (ask === leaderAsk) note.textContent = 'Could not reach the leaderboard. Are you online?'; return; }
+  if (ask !== leaderAsk) return; // they picked another tab meanwhile
+  note.textContent = list.length ? 'Best lap of each player. Tuned or maxed-out karts do not count.' : 'No times yet. Race this map to set the first!';
+  rows.replaceChildren(...list.map((row, i) => {
+    const li = document.createElement('li');
+    li.classList.toggle('mine', board.isMine(row));
+    li.append(
+      Object.assign(document.createElement('span'), { className: 'pos', textContent: i + 1 }),
+      Object.assign(document.createElement('span'), { className: 'who', textContent: row.name }),
+      Object.assign(document.createElement('span'), { className: 't', textContent: time(row.ms / 1000) }),
+    );
+    return li;
+  }));
+}
+$('boardName').onchange = () => { board.setBoardName($('boardName').value); $('boardName').value = board.boardName(); };
+board.flush(); // anything set offline last time
 
 // For testing: open the game with #debug to reach the karts from the browser console.
 // game.addRacer() puts an extra standing kart with your build on the grid.
