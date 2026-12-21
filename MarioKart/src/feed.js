@@ -45,6 +45,7 @@ function message(text) {
       dup: held.has('up'), ddown: held.has('down'), dleft: held.has('left'), dright: held.has('right'),
     },
     stick: [num(m.lx), -num(m.ly)], // the Gamepad API's y is down
+    right: [num(m.rx), -num(m.ry)],
     samples: [],
   };
   if (Array.isArray(m.accel) && m.accel.length === 3) {

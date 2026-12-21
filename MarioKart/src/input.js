@@ -159,8 +159,9 @@ export function readInput(slot = 0, { driving = false } = {}) {
   if (pad.motion && driving) {
     // Tilt steers; the stick and d-pad do nothing in a race. Buttons drive.
     const d = pad.drive;
-    // A phone sending no motion steers with its stick.
-    const stickX = Math.abs(pad.axes[0]) < DEAD_ZONE ? 0 : pad.axes[0];
+    // A phone sending no motion steers with its stick, or with "Tilt to steer" on the right stick.
+    const wheel = Math.abs(pad.axes[2]) > 0.04 ? pad.axes[2] : 0;
+    const stickX = wheel || (Math.abs(pad.axes[0]) < DEAD_ZONE ? 0 : pad.axes[0]);
     out.steer = Math.max(-1, Math.min(1, out.steer + (pad.hasMotion === false ? stickX : pad.tilt)));
     out.go = Math.max(out.go, d.go);
     out.brake = Math.max(out.brake, d.brake);
@@ -178,6 +179,13 @@ export function readInput(slot = 0, { driving = false } = {}) {
   const size = Math.abs(raw);
   const stick = size < DEAD_ZONE ? 0 : Math.sign(raw) * Math.min(1, (size - DEAD_ZONE) / (0.95 - DEAD_ZONE)) ** 1.3;
   out.steer = Math.max(-1, Math.min(1, out.steer + stick));
+  // In a race the right stick's sideways push steers too, straight through (no curve): the phone
+  // controller's "Tilt to steer" puts the wheel angle there, so tilt works through the TBP Stick
+  // in any browser.
+  if (driving && pad.mapping === 'standard') {
+    const wheel = pad.axes[2] ?? 0;
+    if (Math.abs(wheel) > 0.04) out.steer = Math.max(-1, Math.min(1, out.steer + wheel));
+  }
   if (pad.mapping === 'standard') {
     out.steer = Math.max(-1, Math.min(1, out.steer + (pad.buttons[15]?.value ?? 0) - (pad.buttons[14]?.value ?? 0)));
     // Plus starts a race from the menus; in a race it swaps power-ups instead of restarting.
