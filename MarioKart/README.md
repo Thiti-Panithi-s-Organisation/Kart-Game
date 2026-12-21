@@ -176,11 +176,15 @@ Press **L** for two boards on each built-in map, per engine class, top 50 each:
 - **Best race**: each account's fastest whole race, from the start lights to the finish line.
 
 There is one row per account, its best, so one very good player shows once and does not fill the
-board. Only signed-in players can add times (player 1, the account holder; online races count too).
-A time counts when the sliders are normal (split screen's sharper steering is fine) and the kart is
-not maxed out with Z; a race counts only if that was true for the whole race. Drawn maps are not
-ranked. When a time goes on a board your screen shows its world place, and the results show the
-map's race and lap records.
+board.
+
+**Only ranked races count.** In the lobby, playing on your own, tick **Ranked race** (top left; click
+it, or press F, + or -). It stays ticked for the next races. A ranked race is on normal karts: the
+tuning sliders, T, 0 and the Tune button are gone, Z on the vehicle screen does nothing, and a
+maxed-out kart goes back to what its parts give. The race shows a Ranked race tag. Split screen,
+online races and drawn maps are never ranked. You need to be signed in for your times to go on the
+board; when one does, your screen shows its world place, and the results show the map's race and lap
+records.
 
 ## Online
 
@@ -194,7 +198,8 @@ change your driver and vehicle on the menus. The host picks the map (built-in or
 the engine class and presses **Start race**. In a race the host's Start or R restarts it for everyone
 and M takes everyone back to the room; a guest's M leaves the room. Someone who joins during a race
 races in the next one. Online races are all on normal numbers: no tuning sliders, and a maxed-out
-kart goes back to normal.
+kart goes back to normal. Online races do not go on the world leaderboards (only ranked races on your
+own do).
 
 How it works: the room is found through a Supabase Realtime channel, and then the race goes directly
 between the players' browsers (WebRTC), so it does not use up Supabase's message quota. Every
@@ -307,6 +312,7 @@ Fix one by moving the two parts of the road further apart, not by changing the j
 | `src/config.js` | The Supabase project, the TURN/STUN servers, and the `?net=local` test mode |
 | `src/account.js` | Accounts: Google sign-in through Supabase, and the name each player goes by |
 | `src/accountui.js` | The sign-in and name line in the leaderboard and online panels |
+| `src/ranked.js` | Ranked races: the lobby's tick box, the only races that go on the world leaderboards |
 | `src/leaderboard.js` | The world leaderboards (best lap, best race): sends times and reads the top 50 (set-up in `tools/leaderboard.sql`) |
 | `src/net.js` | Online rooms: codes, finding each other on a Realtime channel, direct WebRTC connections, relaying when those fail |
 | `src/online.js` | Online races: who drives which kart, sending and smoothing kart positions, power-ups across computers |

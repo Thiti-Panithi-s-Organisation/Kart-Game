@@ -24,6 +24,7 @@ import { startAccounts, accountName, onAccount, signedIn, cleanName } from './ac
 import { online, stepRemote, wireOf, racerFromWire, memberRacer } from './online.js';
 import { drawAccount } from './accountui.js';
 import { createOnlinePanel } from './onlineui.js';
+import { rankedWanted, setRankedWanted, normalBuild } from './ranked.js';
 
 const STEP = 1 / 120; // physics always runs at this rate, whatever the screen does
 const COUNTDOWN = 3;
@@ -55,6 +56,7 @@ let huds = []; // each local player's on-screen numbers, by screen
 let clock; // below zero while counting down
 let lobby = null; // while everyone drives round the lobby to vote: { rules, world, time, done }
 let raceClass = CLASSES[1]; // the engine class of the race on now (online: the host's)
+let rankedRace = false; // this race counts for the world leaderboards (ranked.js)
 
 // The name a player here goes by: player 1 is the signed-in account, the others are guests.
 const localName = (seat) => (seat === 0 ? accountName() || 'Guest' : `Guest ${seat + 1}`);
@@ -65,6 +67,13 @@ function startRace(map, net = null) {
   track = createTrack(map);
   raceMap = map;
   raceClass = net ? net.cls : menu.engineClass;
+  // Ranked: ticked in the lobby, and one player alone here. Normal kart, no tuning (ranked.js).
+  rankedRace = !net && menu.players.list.length === 1 && rankedWanted();
+  document.body.classList.toggle('ranked', rankedRace);
+  if (rankedRace && menu.players.list[0].build.maxed) {
+    menu.players.list[0].build = normalBuild(menu.players.list[0].build);
+    menu.players.save();
+  }
   cubes = createCubes(track);
   things = [];
   laps = lapsFor(track.length);
@@ -106,7 +115,7 @@ function startRace(map, net = null) {
 
 function openMenu() {
   leaveLobby();
-  document.body.classList.remove('racing');
+  document.body.classList.remove('racing', 'ranked');
   $('tune').hidden = true; // the sliders belong to a race
   menu.open();
 }
@@ -134,14 +143,17 @@ function openLobby() {
   scene.setRacers(racers);
   scene.setScreens(locals.length);
   makeHuds();
-  lobby = { rules, world, time: 0, done: null };
+  lobby = { rules, world, time: 0, done: null, swapWas: true };
   document.body.classList.add('racing', 'lobby');
+  document.body.classList.remove('ranked');
+  document.body.classList.toggle('solo', count === 1); // the Ranked box is only for one player
+  drawRankedBox();
   $('tune').hidden = true;
 }
 
 function leaveLobby() {
   lobby = null;
-  document.body.classList.remove('lobby');
+  document.body.classList.remove('lobby', 'solo');
 }
 
 // What a platform that leads elsewhere opens.
@@ -152,6 +164,27 @@ function goFromLobby(kind) {
   else if (kind === 'edit') menu.showMaps();
   else menu.showGarage();
 }
+
+// The lobby's Ranked box (one player only): click it, or press Swap (F, + or -).
+function drawRankedBox() {
+  $('rankedTick').checked = rankedWanted();
+  $('rankedNote').textContent = !rankedWanted() ? 'Tick it to put your times on the world leaderboard.'
+    : !board.ready() ? 'The world leaderboard is not switched on.'
+    : !signedIn() ? 'Sign in (L) so your times go on the board.'
+    : 'Your times go on the world leaderboard. Normal kart: no tuning, no maxed-out stats.';
+}
+function setRanked(on) {
+  setRankedWanted(on);
+  // Ranked karts are normal ones: take a maxed-out kart (Z) back to what its parts give.
+  const p = menu.players.list[0];
+  if (on && p.build.maxed) {
+    p.build = normalBuild(p.build);
+    menu.players.save();
+    for (const r of locals) if (r.seat === 0) r.build = p.build;
+  }
+  drawRankedBox();
+}
+$('rankedTick').onchange = () => setRanked($('rankedTick').checked);
 
 function stepLobby(inputs) {
   const { rules } = lobby;
@@ -175,6 +208,9 @@ function stepLobby(inputs) {
 
 function lobbyFrame(dt, inputs) {
   lobby.time += dt;
+  const swap = locals.length === 1 && inputs[0].swap;
+  if (swap && !lobby.swapWas) setRanked(!rankedWanted());
+  lobby.swapWas = swap;
   owed += dt;
   for (const r of locals) r.T = classTune(tuneFor(tuning, r.build), menu.engineClass);
   raceClass = menu.engineClass;
@@ -555,7 +591,7 @@ function frame(now) {
   last = now;
 
   // Online races are all on the normal numbers: no tuning.
-  const tunable = document.body.classList.contains('racing') && !lobby && !online.racing;
+  const tunable = document.body.classList.contains('racing') && !lobby && !online.racing && !rankedRace;
   if (keyPressed('KeyT') && tunable) toggle('tune');
   const zero = keyPressed('Digit0') + keyPressed('Numpad0') > 0; // both read, so neither is left waiting
   if (zero && tunable) toggleMaxTuning();
@@ -715,14 +751,14 @@ function toggleOnline() {
 
 // --- The world leaderboards: each account's fastest lap and fastest race, top 50 per built-in map and class (leaderboard.js) ---
 
-// Times count for the world when the sliders are normal (or split screen's sharper steering) and
-// the kart is not maxed out with Z.
+// Times count for the world only in a ranked race (one player, ticked in the lobby: ranked.js),
+// which starts on the normal numbers and hides the tuning. The checks here are a second guard.
 const fairTuning = () => !isTuned() || isSplitScreenSteering();
 const ranked = () => raceMap && BUILT_IN.some((m) => m.id === raceMap.id);
 
 // Player 1 (the signed-in account) set a lap or finished a race: send it if it is their best.
 async function toWorldBoard(r, kind, seconds, tuned) {
-  if (r !== player || !board.ready() || !signedIn() || !ranked() || tuned || r.build?.maxed) return;
+  if (!rankedRace || r !== player || !board.ready() || !signedIn() || !ranked() || tuned || r.build?.maxed) return;
   const map = raceMap.id;
   const cls = raceClass.id;
   if (!board.send({ board: kind, map, cls, seconds, laps })) return;
@@ -739,7 +775,12 @@ async function toWorldBoard(r, kind, seconds, tuned) {
 async function showWorldLine() {
   const line = $('worldLine');
   line.textContent = '';
-  if (!board.ready() || !ranked()) return;
+  if (!board.ready()) return;
+  if (!rankedRace) {
+    line.textContent = online.racing || locals.length > 1 ? 'Only ranked races on your own go on the world leaderboard.' : 'Not ranked: tick Ranked race in the lobby to put your times on the world leaderboard.';
+    return;
+  }
+  if (!ranked()) { line.textContent = 'Drawn maps are not on the world leaderboard.'; return; }
   const map = raceMap.id;
   try {
     const [lapsTop, racesTop] = await Promise.all([board.top('laps', map, raceClass.id), board.top('races', map, raceClass.id)]);
@@ -787,7 +828,7 @@ async function drawLeaders() {
   try { list = await board.top(leaderBoard, leaderMap, leaderClass); } catch { if (ask === leaderAsk) note.textContent = 'Could not reach the leaderboard. Are you online?'; return; }
   if (ask !== leaderAsk) return; // they picked another tab meanwhile
   const what = leaderBoard === 'races' ? 'Fastest whole race (lights to finish)' : 'Fastest single lap';
-  note.textContent = list.length ? `${what} of each account. Tuned or maxed-out karts do not count.` : 'No times yet. Race this map to set the first!';
+  note.textContent = list.length ? `${what} of each account, from ranked races (tick Ranked race in the lobby, on your own).` : 'No times yet. Tick Ranked race in the lobby and set the first!';
   rows.replaceChildren(...list.map((row, i) => {
     const li = document.createElement('li');
     li.classList.toggle('mine', board.isMine(row));
@@ -809,11 +850,13 @@ onAccount(() => {
 });
 
 // For testing: open the game with #debug to reach the karts from the browser console.
-// game.addRacer() puts an extra standing kart with your build on the grid; game.race('loop') races.
+// game.addRacer() puts an extra standing kart with your build on the grid; game.race('loop') races;
+// game.lobby() opens the lobby.
 if (location.hash === '#debug') {
   window.game = {
     get kart() { return player.kart; }, get racers() { return racers; }, get player() { return player; },
     get track() { return track; }, get things() { return things; }, online, restart, scene,
+    lobby: () => { $('menu').hidden = true; openLobby(); },
     race(id = BUILT_IN[0].id) { $('menu').hidden = true; startRace(BUILT_IN.find((m) => m.id === id)); }, // a race on this computer, no menus
     snap() { for (const r of locals) { r.before = { ...r.kart }; r.snapCamera = true; } },
     addRacer(o = {}) {

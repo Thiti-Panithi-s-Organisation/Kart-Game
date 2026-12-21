@@ -20,6 +20,7 @@ import { ROSTER, CUSTOM, CUSTOM_ID, characterById, say } from './roster.js';
 import { colorHex } from './character.js';
 import { drawFace } from './face.js';
 import { CLASSES, loadClass, saveClass } from './classes.js';
+import { rankedWanted, normalBuild } from './ranked.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -386,6 +387,7 @@ export function createSelect(players, onDone) {
       about.textContent = option.about || '';
     });
     if (stage === 'vehicle') {
+      if (ranked() && p.build.maxed) p.build = normalBuild(p.build); // ranked: no maxed-out karts
       const sum = totals(p.build);
       pn.stats.replaceChildren(...STATS.map((s) => statBar(s.name, sum[s.id])));
       if (p.build.maxed) {
@@ -407,6 +409,9 @@ export function createSelect(players, onDone) {
     }
   }
 
+  // Ranked is ticked and there is one player: Z (max out) does nothing.
+  function ranked() { return rankedWanted() && players.count === 1; }
+
   function back() {
     if (stage === 'vehicle') showPanels('driver');
     else { claiming = false; showTitle(); }
@@ -415,6 +420,7 @@ export function createSelect(players, onDone) {
   // Z on the vehicle screen: every stat to the top, or back to what the parts give.
   // It goes to the keyboard players; with nobody on the keyboard, to player 1.
   function toggleMaxed() {
+    if (ranked()) return; // ranked races are on normal karts (ranked.js)
     const open = panels.filter((pn) => !pn.ready);
     const keyboard = open.filter((pn) => pn.player.seat?.keys);
     const who = keyboard.length ? keyboard : open.filter((pn) => pn.slot === 0);

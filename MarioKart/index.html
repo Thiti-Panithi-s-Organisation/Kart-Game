@@ -118,6 +118,15 @@
   #online .members { margin: 0 0 10px; padding: 0; list-style: none; }
   #online .members li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 8px; border-radius: 8px; background: #ffffff12; margin-bottom: 3px; }
   #online .members .link { font-size: 12px; color: #c9c3d6; }
+  /* Ranked races: the box in the lobby (one player), the tag in the race, and no tuning anywhere. */
+  #rankedBox { display: none; position: fixed; top: 74px; left: 24px; z-index: 2; max-width: 330px; align-items: flex-start; gap: 10px; padding: 10px 14px; border-radius: 14px; background: #2d2a3ae6; font-size: 15px; cursor: pointer; }
+  body.lobby.solo #rankedBox { display: flex; }
+  #rankedBox input { width: 22px; height: 22px; margin: 1px 0 0; accent-color: #ffc93c; flex: none; }
+  #rankedBox .key { font-size: 12px; color: #c9c3d6; }
+  #rankedBox small { font-size: 12px; color: #c9c3d6; }
+  #rankedTag { display: none; position: fixed; top: 128px; left: 24px; z-index: 2; padding: 6px 12px; border-radius: 10px; background: #ffc93ccc; color: #2d2a3a; font-size: 13px; pointer-events: none; }
+  body.racing.ranked:not(.lobby) #rankedTag { display: block; }
+  body.ranked #tuneButton, body.ranked #tune, body.ranked #tuned, body.ranked .tuneHelp { display: none !important; }
   #padtest { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px ui-monospace, monospace; }
   #prompt { font-size: 20px; min-height: 52px; color: #ffc93c; }
   body:not(.racing) .hud, body:not(.racing) #mapsButton { display: none !important; }
@@ -258,7 +267,7 @@
   <div id="pad"></div>
   <div>Controller: bottom button = go, right button = brake (A and B on Xbox or the phone, ✕ and ○ on PlayStation), L or R = use power-up, ZL or ZR = hop and drift, + or - = swap power-ups. Tilt it like a wheel to steer (motion controllers, C to connect), or steer with the stick</div>
   <div>Joy-Con held sideways: right button = go, bottom button = brake, SR = hop and drift, SL = power-up, + or - = swap</div>
-  <div>Keyboard: arrows or WASD, Space = hop, Shift = drift (Q works too), E = use power-up, F = swap power-ups, R = restart, G = graphics, T = tune, 0 = max out the tuning, L = world leaderboard, O = online</div>
+  <div>Keyboard: arrows or WASD, Space = hop, Shift = drift (Q works too), E = use power-up, F = swap power-ups, R = restart, G = graphics, <span class="tuneHelp">T = tune, 0 = max out the tuning, </span>L = world leaderboard, O = online</div>
   <div>Split screen: friends join on the map screen with Select on their controller, or Right Shift for the arrow keys (Right Shift = hop and drift, / = power-up, . = swap)</div>
   <div>In the air: steer to glide (the wings slowly lose speed), brake to dive and win speed back</div>
 </div>
@@ -344,6 +353,13 @@
   <div class="account" id="onlineAccount"></div>
   <div id="onlineBody"></div>
 </div>
+
+<!-- In the lobby, for one player: make the next race count for the world leaderboard (ranked.js). -->
+<label id="rankedBox">
+  <input type="checkbox" id="rankedTick">
+  <span><b>Ranked race</b> <span class="key">(F or + to change)</span><br><small id="rankedNote"></small></span>
+</label>
+<div id="rankedTag">Ranked race</div>
 
 <div id="tuned" hidden>Tuned kart: T to change, or Back to normal</div>
 
