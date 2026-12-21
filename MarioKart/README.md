@@ -160,6 +160,25 @@ anywhere off it, grass or dirt, slows you down.
    lead to **Draw a map**, **Edit maps** (the list of maps, where you can also vote with cards) and
    the **Garage**.
 
+## World leaderboard
+
+Press **L** (or the Leaderboard button) for the 50 fastest laps in the world on each built-in map,
+per engine class: each player's best lap, fastest first, with yours highlighted. Player 1 can type
+the name they go by on the board; everyone else goes by their driver's name. A lap counts when the
+sliders are normal (split screen's sharper steering is fine) and the kart is not maxed out with Z.
+Drawn maps are not ranked, since nobody else has them. When a lap goes on the board your screen
+shows its world place, and the results show the map's record.
+
+The times are kept in a free [Supabase](https://supabase.com) project. To switch it on:
+
+1. Make a Supabase project, open its **SQL Editor**, paste in `tools/leaderboard.sql` and run it.
+2. In **Project Settings → API keys**, copy the **Project URL** and the **publishable key**
+   (`sb_publishable_…`) into `CONFIG` at the top of `src/leaderboard.js`.
+
+The publishable key is meant to be public: the database only lets the page read times and add
+new ones. There is no game server checking laps, so a determined player could send a made-up time
+from the browser console; you can delete rows in the Supabase dashboard (Table Editor → laps).
+
 ## Computer racers
 
 Every race has 10 karts. The players on this computer start at the back of the grid and computer
@@ -231,6 +250,7 @@ Fix one by moving the two parts of the road further apart, not by changing the j
 | `src/maps.js` | The built-in maps, and turning drawings into tracks |
 | `src/menu.js` | The draw screen and the list of maps before a race (one vote each) |
 | `src/lobby.js` | The lobby's rules: the ring of platforms, open ground to drive on, voting by parking |
+| `src/leaderboard.js` | The world leaderboard: sends laps to Supabase and reads the top 50 (set-up in `tools/leaderboard.sql`) |
 | `src/lobbyworld.js` | The lobby in 3D: plaza, fence, platforms with each map on top, signs with the votes |
 | `src/track.js` | Builds a smooth road from a map's points |
 | `src/input.js` | Controller and keyboard, and which player each one belongs to |
