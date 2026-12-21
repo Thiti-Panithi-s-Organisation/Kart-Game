@@ -190,11 +190,46 @@ export function createScene() {
     if (k.balloon.visible) k.balloon.children[0].position.y = 3.2 + Math.sin(clock * 6) * 0.15;
   }
 
+  // A name over a kart: a sprite that always faces the camera, about as wide as a kart.
+  function makeTag(text, color) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    const g = canvas.getContext('2d');
+    g.font = 'bold 64px ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif';
+    const w = Math.min(500, g.measureText(text).width + 60);
+    g.fillStyle = '#2d2a3acc';
+    g.beginPath();
+    g.roundRect((512 - w) / 2, 14, w, 100, 50);
+    g.fill();
+    g.lineWidth = 8;
+    g.strokeStyle = color;
+    g.stroke();
+    g.fillStyle = '#fff';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(text, 256, 66, 460);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthWrite: false, transparent: true }));
+    sprite.scale.set(4, 1, 1);
+    sprite.renderOrder = 10;
+    return sprite;
+  }
+  function dropTag(e) {
+    if (!e?.tag) return;
+    scene.remove(e.tag);
+    e.tag.material.map.dispose();
+    e.tag.material.dispose();
+    e.tag = null;
+  }
+
   // One racer's kart and everything it throws up: sparks, dust, skids, flames, bursts, its shadow.
   function drawKart(r, dt) {
     const e = karts.get(r.id);
     if (!e) return;
     const { x, y, z, heading, lean, speed } = r.view;
+    e.tag?.position.set(x, y + 3.3, z);
     const fx = r.fx || {};
     const fwd = [Math.sin(heading + lean), Math.cos(heading + lean)];
     const rear = (side) => [x - fwd[0] * 0.85 - fwd[1] * side, z - fwd[1] * 0.85 + fwd[0] * side];
@@ -408,7 +443,7 @@ export function createScene() {
     setRacers(racers) {
       const keep = new Set(racers.map((r) => r.id));
       for (const [id, e] of karts) {
-        if (!keep.has(id)) { throwAway(e.model.root); throwAway(e.shadow); karts.delete(id); }
+        if (!keep.has(id)) { throwAway(e.model.root); throwAway(e.shadow); dropTag(e); karts.delete(id); }
       }
       for (const r of racers) {
         const key = JSON.stringify([partIds(r.build), r.look, r.char]);
@@ -417,7 +452,16 @@ export function createScene() {
         if (e) throwAway(e.model.root);
         const shadow = e?.shadow || blobShadow();
         if (!e) scene.add(shadow);
-        karts.set(r.id, { model: makeKart(r.build, r.look, r.char), key, shadow, wrecked: false, finished: 0 });
+        karts.set(r.id, { model: makeKart(r.build, r.look, r.char), key, shadow, wrecked: false, finished: 0, tag: e?.tag, tagKey: e?.tagKey });
+      }
+      // Name tags over the karts of people on other computers (r.tag: { text, color }).
+      for (const r of racers) {
+        const e = karts.get(r.id);
+        const tagKey = r.tag ? `${r.tag.text}|${r.tag.color}` : '';
+        if (e.tagKey === tagKey) continue;
+        dropTag(e);
+        e.tagKey = tagKey;
+        if (r.tag) { e.tag = makeTag(r.tag.text, r.tag.color); scene.add(e.tag); }
       }
     },
 

@@ -79,9 +79,24 @@ export function createLobby(entries) {
     return platforms.find((p) => Math.hypot(kart.x - p.x, kart.z - p.z) < PLATFORM_RADIUS - 0.5) || null;
   }
 
-  // Each player: where they are parked, for how long, and what they voted for.
-  const seats = [];
-  const seat = (slot) => (seats[slot] ??= { on: null, held: 0, vote: null });
+  // Each player: where they are parked, for how long, and what they voted for. A player is a key:
+  // their seat number on this computer, or their id online.
+  const seats = new Map();
+  const seat = (key) => {
+    if (!seats.has(key)) seats.set(key, { on: null, held: 0, vote: null });
+    return seats.get(key);
+  };
+
+  // The Go to menu: put a kart in the middle of a platform, stopped, facing out of the ring.
+  // Parking there then votes (or goes where it leads) as if it had driven there.
+  function teleport(kart, index) {
+    const p = platforms[index];
+    if (!p) return;
+    Object.assign(kart, {
+      x: p.x, z: p.z, y: PLATFORM_HEIGHT, heading: p.angle, speed: 0, slide: 0, vy: 0,
+      grounded: true, gliding: false, driftDir: 0, charge: 0, boost: 0,
+    });
+  }
 
   // One physics step for one player. Returns { voted: platform } the moment a map vote is cast,
   // { go: platform } when someone waits on a platform that leads elsewhere, or null.
@@ -104,21 +119,22 @@ export function createLobby(entries) {
   // Votes per platform index.
   function tally() {
     const count = platforms.map(() => 0);
-    for (const s of seats) if (s?.vote) count[s.vote.index]++;
+    for (const s of seats.values()) if (s.vote) count[s.vote.index]++;
     return count;
   }
 
-  // Once every player here has voted: the map with most votes, a tie drawn at random.
-  function winner(players) {
-    if (!Array.from({ length: players }, (_, i) => seats[i]?.vote).every(Boolean)) return null;
-    const count = tally();
+  // Once every player (keys) has voted: the map with most votes among theirs, a tie drawn at random.
+  function winner(keys) {
+    if (!keys.length || !keys.every((k) => seats.get(k)?.vote)) return null;
+    const count = platforms.map(() => 0);
+    for (const k of keys) count[seats.get(k).vote.index]++;
     const most = Math.max(...count);
     const top = platforms.filter((p) => count[p.index] === most);
     return { platform: top[Math.floor(Math.random() * top.length)], tie: top.length > 1 };
   }
 
   return {
-    platforms, track, ring, fence, spawn, keepIn, update, tally, winner,
+    platforms, track, ring, fence, spawn, keepIn, update, tally, winner, teleport,
     seat, // a player's { on, held, vote }, for the screen
   };
 }
