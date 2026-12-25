@@ -10,9 +10,12 @@
 // Messages (t):
 //   me       guest -> host   who I race as now: { name, wire } (character.js toWire)
 //   members  host -> all     who is in the room, and whether a race is on
+//   lobby    host -> all     into the 3D lobby: its platforms (the maps to vote for)
+//   vote     guest -> host   I parked on this platform
+//   votes    host -> all     everyone's votes, by player
+//   winner   host -> all     the map that won the vote
 //   start    host -> all     a race: the map, the engine class and the grid
 //   restart  host -> all     the same race again from the lights
-//   end      host -> all     back to the room
 //   snaps    any             where karts are (unreliable); the host passes guests' on
 //   use      any             a power-up was used; the host passes guests' on
 //   gone     any             a thing on the road hit someone and is gone
@@ -126,7 +129,9 @@ function mergeFx(into, fx = {}) {
 // --- The room, for the game ---
 
 let room = null;
-let racing = false;
+let phase = null; // on this computer: 'lobby' or 'race' while one is on, else null
+let lobbyMsg = null; // the lobby on now ({ t: 'lobby', g, entries }), for whoever joins it
+let votes = {}; // sid -> platform index
 let gen = 0; // which race (and restart): messages from an older one are ignored
 let tick = 0;
 let seq = 0;
@@ -140,14 +145,18 @@ const fire = (type, ...args) => handlers[type]?.(...args);
 
 export const online = {
   get active() { return !!room && !room.closed; },
-  get racing() { return racing && online.active; },
+  get racing() { return phase === 'race' && online.active; },
+  get inLobby() { return phase === 'lobby' && online.active; },
+  get lobbyEntries() { return lobbyMsg?.entries || null; },
+  get votes() { return votes; },
   get isHost() { return !!room?.isHost; },
   get sid() { return room?.sid; },
   get code() { return room?.code; },
   get members() { return members; },
   get roomRacing() { return roomRacing; },
   link: (sid) => (room ? room.link(sid) : ''),
-  // start(setup), restart(), end(), left(sid), closed(reason), members(list)
+  // lobby(entries), votes(votes), winner(index, tie), start(setup), restart(), left(sid),
+  // closed(reason), members(list)
   on(type, fn) { handlers[type] = fn; },
 
   async host(me) { await open(() => hostRoom(me)); },
@@ -176,20 +185,42 @@ export const online = {
     gen++;
     room.broadcast({ t: 'restart', g: gen });
   },
-  end() {
+  // Host: everyone into the 3D lobby to vote. entries: its platforms, as they go on the wire.
+  openLobby(entries) {
     if (!room?.isHost) return;
-    racing = false;
-    room.broadcast({ t: 'end' });
+    gen++;
+    lobbyMsg = { t: 'lobby', g: gen, entries };
+    votes = {};
+    room.broadcast(lobbyMsg);
     shareMembers(false);
   },
+  // I parked on a platform in the lobby (its index).
+  vote(index) {
+    if (!room) return;
+    if (room.isHost) setVote(room.sid, index);
+    else room.broadcast({ t: 'vote', g: gen, i: index });
+  },
+  // Host: the vote is decided.
+  announce(index, tie) {
+    if (!room?.isHost) return;
+    room.broadcast({ t: 'winner', g: gen, i: index, tie });
+  },
 
-  // The racers in the race that just started on this computer.
-  setRacers(list) {
+  // The karts on this computer in the lobby or race that just began here ('lobby' or 'race').
+  setRacers(list, now = 'race') {
     racers = list;
     byId = new Map(list.map((r) => [r.id, r]));
     inbox = [];
-    racing = true;
+    phase = now;
     for (const r of list) { r.net = null; r.netFx = {}; }
+  },
+  // Off to the menus (the garage, say): nothing to send until back in the lobby or a race.
+  pause() { phase = null; },
+  addRacer(r) {
+    racers.push(r);
+    byId.set(r.id, r);
+    r.net = null;
+    r.netFx = {};
   },
   restarted() {
     inbox = [];
@@ -204,7 +235,7 @@ export const online = {
 
   // After each physics step: send the karts this computer drives, twenty times a second.
   afterStep(clock) {
-    if (!online.racing) return;
+    if (!phase || !online.active) return;
     for (const r of racers) if (r.control !== 'remote') mergeFx(r.netFx ||= {}, r.fx);
     if (++tick % SEND_EVERY) return;
     const s = racers.filter((r) => r.control !== 'remote').map((r) => pack(r, clock));
@@ -237,7 +268,9 @@ export const online = {
 async function open(make) {
   room?.leave();
   room = null;
-  racing = roomRacing = false;
+  phase = lobbyMsg = null;
+  votes = {};
+  roomRacing = false;
   members = [];
   const r = await make();
   room = r;
@@ -247,33 +280,56 @@ async function open(make) {
     else if (ev.type === 'link') { if (r.isHost) shareMembers(); else fire('members', members); } else if (ev.type === 'message') onMessage(ev.from, ev.msg);
     else if (ev.type === 'closed') {
       room = null;
-      racing = false;
+      phase = lobbyMsg = null;
+      votes = {};
       members = [];
       fire('closed', ev.reason);
     }
   });
   if (r.isHost) onMembers(r.members);
+  // A guest: anything the host sent before it was let in is lost, so ask for where the room is.
+  else r.send(r.hostSid, { t: 'catchup' });
 }
 
 // Host: the room's list changed (someone came or went).
 function onMembers(list) {
   if (!room?.isHost) return;
   const gone = members.filter((m) => !list.some((x) => x.sid === m.sid));
+  const fresh = list.filter((m) => m.sid !== room.sid && !members.some((x) => x.sid === m.sid));
   shareMembers();
   for (const m of gone) {
     room.broadcast({ t: 'left', sid: m.sid });
     fire('left', m.sid);
+    if (m.sid in votes) { delete votes[m.sid]; shareVotes(); }
   }
+  // Someone new while the lobby is open: straight in, with the votes so far.
+  for (const m of fresh) catchUp(m.sid);
 }
 
-function shareMembers(nowRacing = racing) {
+function catchUp(sid) {
+  if (!lobbyMsg || roomRacing) return;
+  room.send(sid, lobbyMsg);
+  room.send(sid, { t: 'votes', g: gen, votes });
+}
+
+function setVote(sid, index) {
+  if (!Number.isInteger(index) || index < 0 || index >= (lobbyMsg?.entries.length ?? 0)) return;
+  votes = { ...votes, [sid]: index };
+  shareVotes();
+}
+function shareVotes() {
+  room.broadcast({ t: 'votes', g: gen, votes });
+  fire('votes', votes);
+}
+
+function shareMembers(nowRacing = roomRacing) {
   if (!room?.isHost) return;
-  racing = roomRacing = nowRacing;
+  roomRacing = nowRacing;
   members = room.members.map((m) => ({
     sid: m.sid, name: cleanName(m.name) || 'Racer', wire: m.wire, host: !!m.host,
     link: m.sid === room.sid ? 'host' : room.link(m.sid),
   }));
-  room.broadcast({ t: 'members', members, racing });
+  room.broadcast({ t: 'members', members, racing: roomRacing });
   fire('members', members);
 }
 
@@ -292,6 +348,29 @@ function onMessage(from, msg) {
       roomRacing = !!msg.racing;
       fire('members', members);
       break;
+    case 'lobby':
+      if (!fromHost || !Array.isArray(msg.entries)) return;
+      if (lobbyMsg?.g === msg.g && phase === 'lobby') return; // sent twice to someone just in
+      gen = msg.g;
+      lobbyMsg = msg;
+      votes = {};
+      roomRacing = false;
+      fire('lobby', msg.entries);
+      break;
+    case 'catchup':
+      if (host) { room.send(from, { t: 'members', members, racing: roomRacing }); catchUp(from); }
+      break;
+    case 'vote':
+      if (host && msg.g === gen) setVote(from, msg.i);
+      break;
+    case 'votes':
+      if (!fromHost || msg.g !== gen || !msg.votes || typeof msg.votes !== 'object') return;
+      votes = msg.votes;
+      fire('votes', votes);
+      break;
+    case 'winner':
+      if (fromHost && msg.g === gen) fire('winner', msg.i, !!msg.tie);
+      break;
     case 'start':
       if (!fromHost) return;
       gen = msg.setup.g;
@@ -301,11 +380,6 @@ function onMessage(from, msg) {
       if (!fromHost) return;
       gen = msg.g;
       fire('restart');
-      break;
-    case 'end':
-      if (!fromHost) return;
-      racing = false;
-      fire('end');
       break;
     case 'left':
       if (fromHost) fire('left', msg.sid);

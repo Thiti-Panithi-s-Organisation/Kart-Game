@@ -1,5 +1,6 @@
-// The Online panel (O): host a room or join one with its code, see who is in, and (the host)
-// pick the map and engine class and start the race. Online races need an account.
+// The Online panel (O): host a room or join one with its code, and see who is in. Everyone in a
+// room meets in the 3D lobby and votes for the map there; the host picks the engine class and can
+// start without waiting for the last votes. Online races need an account.
 
 import { account } from './account.js';
 import { drawAccount } from './accountui.js';
@@ -11,12 +12,12 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const LINKS = { host: 'host', direct: 'connected', relay: 'connected (relayed: may lag)', connecting: 'connecting…' };
 
-// online: online.js. maps(): the maps to pick from. engineClass(): the class picked on the menus.
-// me(): who this player races as ({ name, wire }). start(map, cls): the host starts a race.
-export function createOnlinePanel({ online, maps, engineClass, me, start }) {
+// online: online.js. engineClass(): the class picked on the menus. me(): who this player races as
+// ({ name, wire }). hosted(): a room was just opened (into the lobby). startNow(): the host stops
+// the vote and starts with the votes so far. toLobby(): back into the room's lobby from the menus.
+export function createOnlinePanel({ online, engineClass, me, hosted, startNow, toLobby }) {
   let message = '';
   let busy = '';
-  let mapId = null;
   let classId = null;
   let accountKey = '';
   let sent = '';
@@ -53,7 +54,7 @@ export function createOnlinePanel({ online, maps, engineClass, me, start }) {
     if (busy) return [...out, note(busy)];
     if (!online.active) {
       const host = el('button', { textContent: 'Host a room' });
-      host.onclick = () => go('Opening a room…', () => online.host(me()));
+      host.onclick = () => go('Opening a room…', async () => { await online.host(me()); hosted(); });
       const code = el('input', { type: 'text', maxLength: 5, placeholder: 'CODE', className: 'code' });
       code.setAttribute('aria-label', 'Room code');
       const join = el('button', { textContent: 'Join' });
@@ -84,29 +85,25 @@ export function createOnlinePanel({ online, maps, engineClass, me, start }) {
     }
     out.push(list);
 
+    out.push(note(online.roomRacing ? (online.racing ? 'Racing.' : 'A race is on. You join the next one.')
+      : 'Everyone meets in the lobby: park on a map to vote (Tab: go to). The garage platform changes your kart.'));
+    if (online.lobbyEntries && !online.inLobby && !online.racing && !online.roomRacing) {
+      const back = el('button', { className: 'go', textContent: 'To the lobby' });
+      back.onclick = () => toLobby();
+      out.push(el('div', { className: 'line' }, back));
+    }
     if (online.isHost) {
-      const all = maps();
-      if (!all.some((m) => m.id === mapId)) mapId = all[0]?.id;
       classId ||= engineClass().id;
-      const mapPick = el('select');
-      for (const m of all) mapPick.append(el('option', { value: m.id, textContent: m.name, selected: m.id === mapId }));
-      mapPick.onchange = () => { mapId = mapPick.value; };
       const classPick = el('select');
       for (const c of CLASSES) classPick.append(el('option', { value: c.id, textContent: c.name, selected: c.id === classId }));
       classPick.onchange = () => { classId = classPick.value; };
-      const startButton = el('button', { className: 'go', textContent: online.racing ? 'Race on…' : 'Start race', disabled: online.racing });
-      startButton.onclick = () => {
-        const map = maps().find((m) => m.id === mapId);
-        if (map) start(map, classById(classId));
-      };
+      const now = el('button', { textContent: 'Start now', disabled: !online.inLobby });
+      now.onclick = () => startNow();
       out.push(
-        el('label', {}, 'Map ', mapPick),
         el('label', {}, 'Engines ', classPick),
-        el('div', { className: 'line' }, startButton),
-        note(`${online.members.length} ${online.members.length === 1 ? 'person' : 'people'} and ${GRID_SIZE - online.members.length} computer racers.`),
+        el('div', { className: 'line' }, now),
+        note(`Start now: race with the votes so far, without waiting for everyone. ${online.members.length} ${online.members.length === 1 ? 'person' : 'people'} and ${GRID_SIZE - online.members.length} computer racers.`),
       );
-    } else {
-      out.push(note(online.roomRacing ? 'A race is on. You join the next one.' : 'Waiting for the host to start the race. You can change your driver and vehicle meanwhile.'));
     }
     const leave = el('button', { textContent: 'Leave room' });
     leave.onclick = () => { online.leave(); message = ''; draw(); };
@@ -121,5 +118,8 @@ export function createOnlinePanel({ online, maps, engineClass, me, start }) {
     if (now !== sent) { sent = now; online.setMe(JSON.parse(now)); }
   }, 1000);
 
-  return { draw, say };
+  return {
+    draw, say,
+    engineClass: () => classById(classId || engineClass().id), // the host's pick for online races
+  };
 }

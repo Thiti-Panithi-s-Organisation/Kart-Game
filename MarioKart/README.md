@@ -158,7 +158,8 @@ anywhere off it, grass or dirt, slows you down.
    map's platform for a moment to vote for it (park on another to change your vote). When everyone
    has voted the winner is drawn (a tie is a lucky pick) and the race starts. Three more platforms
    lead to **Draw a map**, **Edit maps** (the list of maps, where you can also vote with cards) and
-   the **Garage**.
+   the **Garage**. Instead of driving there, press **Tab** (or the **Go to…** button; on a
+   controller, the power-up button) for a list of every platform: pick one and you are put on it.
 
 ## Accounts
 
@@ -193,11 +194,14 @@ Press **O** (or the Online button). Online needs an account.
 - **Host a room**: you get a five-letter code. Send it to your friends.
 - **Join**: type a friend's code.
 
-Up to six people in a room; computer racers fill the other places of the 10. While you wait you can
-change your driver and vehicle on the menus. The host picks the map (built-in or one they drew) and
-the engine class and presses **Start race**. In a race the host's Start or R restarts it for everyone
-and M takes everyone back to the room; a guest's M leaves the room. Someone who joins during a race
-races in the next one. Online races are all on normal numbers: no tuning sliders, and a maxed-out
+Up to six people in a room; computer racers fill the other places of the 10. Hosting a room puts you
+straight into the lobby, and everyone who joins arrives there too, each kart with its driver's
+account name over it. Everyone votes by parking on a map, as on your own (Tab to jump to one); the
+maps are the host's, drawn ones included. When everyone has voted, the host's computer draws the
+winner and the race starts for all. The host sets the engine class in the Online panel, and can
+press **Start now** there to go with the votes so far. In a race the host's Start or R restarts it
+for everyone and M takes everyone back to the lobby; a guest's M (in a race or the lobby) leaves the
+room. Someone who joins during a race waits and comes into the lobby after it. Online races are all on normal numbers: no tuning sliders, and a maxed-out
 kart goes back to normal. Online races do not go on the world leaderboards (only ranked races on your
 own do).
 
@@ -348,6 +352,5 @@ Add `--preview out.png` to either script to render a picture of what it made.
 ## Ideas for later
 
 - Online with strangers: a public queue that fills rooms
-- Voting for the map in the 3D lobby online (the host picks it for now)
 - Coins
 - Sound and music

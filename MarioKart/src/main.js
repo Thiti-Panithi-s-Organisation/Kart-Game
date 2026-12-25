@@ -121,43 +121,141 @@ function openMenu() {
 }
 
 // --- The lobby: drive onto a map's platform and park there to vote (lobby.js) ---
+// Offline: everyone on this computer. Online: everyone in the room, each driving on their own
+// computer; votes go to the host, who decides and starts the race (online.js).
 
+// Online players' colours, by their place in the room, for name tags and the chips on the signs.
+const ONLINE_COLORS = ['#ff5a3c', '#2f8bff', '#2fb35a', '#ffb81f', '#b16cff', '#1fbfbf'];
+const initials = (name) => (String(name).replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2) || '?').toUpperCase();
+
+// The platforms online: the maps (a built-in one by id, a drawn one whole) and the garage. Drawing
+// and editing maps would change the vote under everyone's wheels, so those stay offline.
+const entriesToWire = (entries) => entries.filter((e) => e.kind === 'map' || e.kind === 'garage')
+  .map((e) => (e.kind === 'map' ? { kind: 'map', map: BUILT_IN.includes(e.map) ? { id: e.map.id } : e.map } : { kind: 'garage' }));
+const entriesFromWire = (list) => list.map((e) => {
+  if (e?.kind === 'garage') return { kind: 'garage' };
+  if (e?.kind !== 'map') return null;
+  // A drawn map never counts for the world boards, whatever it is called.
+  return { kind: 'map', map: BUILT_IN.find((m) => m.id === e.map?.id) || { ...e.map, id: `net-${String(e.map?.id).slice(0, 24)}` } };
+}).filter(Boolean);
+const lobbyEntries = () => [...menu.maps().map((map) => ({ kind: 'map', map })), { kind: 'draw' }, { kind: 'edit' }, { kind: 'garage' }];
+
+// From the menus (Ready on the vehicle screen). In a room, that is the room's lobby.
 function openLobby() {
-  const entries = [...menu.maps().map((map) => ({ kind: 'map', map })), { kind: 'draw' }, { kind: 'edit' }, { kind: 'garage' }];
+  if (online.active && online.lobbyEntries && !online.roomRacing) { openOnlineLobby(); return; }
+  enterLobby(lobbyEntries(), null);
+}
+
+// Host: everyone in the room into the lobby (a new room, or after a race).
+function hostLobby() {
+  online.openLobby(entriesToWire(lobbyEntries()));
+  openOnlineLobby();
+}
+function openOnlineLobby() {
+  $('menu').hidden = true;
+  $('online').hidden = true;
+  enterLobby(entriesFromWire(online.lobbyEntries || []), online);
+}
+
+function enterLobby(entries, net) {
   const rules = createLobby(entries);
   const world = buildLobbyWorld(rules, scene.props);
   scene.loadLobby(rules.track, world.group);
   resetTuning(); // the lobby drives on the normal numbers; the race sets its own
   drawSliders();
-  const count = menu.players.list.length;
-  locals = menu.players.list.map((p, seat) => {
-    const r = createRacer({ id: `p${seat + 1}`, name: localName(seat), control: 'local', build: p.build, look: lookOf(p), char: p.char });
-    r.seat = seat;
-    r.kart = rules.spawn(seat, count);
-    Object.assign(r, { before: { ...r.kart }, fx: {}, snapCamera: true, lap: 1, lapTime: 0, finished: 0 });
-    return r;
-  });
-  player = locals[0];
-  racers = locals;
   things = [];
-  scene.setRacers(racers);
+  lobby = { rules, world, time: 0, done: null, swapWas: true, net: !!net, go: null, was: {} };
+  if (net) {
+    racers = [];
+    syncLobbyRacers();
+  } else {
+    const count = menu.players.list.length;
+    locals = menu.players.list.map((p, seat) => {
+      const r = createRacer({ id: `p${seat + 1}`, name: localName(seat), control: 'local', build: p.build, look: lookOf(p), char: p.char });
+      Object.assign(r, { seat, key: seat, label: `P${seat + 1}`, color: PLAYER_COLORS[seat] });
+      placeInLobby(r, seat, count);
+      return r;
+    });
+    racers = locals;
+    scene.setRacers(racers);
+  }
+  player = locals[0];
   scene.setScreens(locals.length);
   makeHuds();
-  lobby = { rules, world, time: 0, done: null, swapWas: true };
   document.body.classList.add('racing', 'lobby');
   document.body.classList.remove('ranked');
-  document.body.classList.toggle('solo', count === 1); // the Ranked box is only for one player
+  // The Ranked box is only for one player on their own (online races are never ranked).
+  document.body.classList.toggle('solo', !net && locals.length === 1);
   drawRankedBox();
+  drawGoMenu();
   $('tune').hidden = true;
+  if (net) applyVotes(online.votes);
+}
+
+function placeInLobby(r, slot, count) {
+  r.kart = lobby.rules.spawn(slot, count);
+  Object.assign(r, { before: { ...r.kart }, fx: {}, snapCamera: true, lap: 1, lapTime: 0, finished: 0 });
+}
+
+// Online: one kart for each person in the room, added and taken away as they come and go.
+function syncLobbyRacers() {
+  if (!lobby?.net) return;
+  const list = online.members.some((m) => m.sid === online.sid) ? online.members
+    : [...online.members, { sid: online.sid, name: accountName(), wire: wireOf(menu.players.list[0]) }];
+  const me = menu.players.list[0];
+  racers = racers.filter((r) => list.some((m) => m.sid === r.sid));
+  list.forEach((m, i) => {
+    let r = racers.find((x) => x.sid === m.sid);
+    const color = ONLINE_COLORS[i % ONLINE_COLORS.length];
+    if (!r) {
+      const mine = m.sid === online.sid;
+      const who = mine ? { build: wireBuild(me), look: lookOf(me), char: me.char } : racerFromWire(m.wire);
+      r = createRacer({ id: `m-${m.sid}`, name: mine ? localName(0) : m.name, control: mine ? 'local' : 'remote', ...who });
+      Object.assign(r, { sid: m.sid, key: m.sid, seat: mine ? 0 : undefined });
+      placeInLobby(r, i, Math.max(list.length, 2));
+      racers.push(r);
+      if (!mine) online.addRacer(r);
+    }
+    Object.assign(r, { color, label: initials(r.name), tag: r.control === 'remote' ? { text: r.name, color } : null });
+  });
+  locals = racers.filter((r) => r.control === 'local');
+  online.setRacers(racers, 'lobby');
+  scene.setRacers(racers);
+}
+
+// Online: the host's list of everyone's votes. The host decides once everyone has voted.
+function applyVotes(votes) {
+  if (!lobby?.net) return;
+  for (const r of racers) {
+    const i = votes[r.sid];
+    lobby.rules.seat(r.key).vote = Number.isInteger(i) ? lobby.rules.platforms[i] ?? null : null;
+  }
+  if (!online.isHost || lobby.done) return;
+  const won = lobby.rules.winner(racers.map((r) => r.key));
+  if (won) decide(won);
+}
+function decide(won) {
+  online.announce(won.platform.index, won.tie);
+  lobby.done = { ...won, at: lobby.time + 2.2 };
+}
+// Host: start without waiting for everyone (Start now in the Online panel): the votes cast so
+// far decide, or any map if nobody has voted.
+function startNow() {
+  if (!lobby?.net || !online.isHost || lobby.done) return;
+  const voted = racers.filter((r) => lobby.rules.seat(r.key).vote).map((r) => r.key);
+  const maps = lobby.rules.platforms.filter((p) => p.kind === 'map');
+  decide(lobby.rules.winner(voted) || { platform: maps[Math.floor(Math.random() * maps.length)], tie: false });
 }
 
 function leaveLobby() {
   lobby = null;
+  $('goMenu').hidden = true;
   document.body.classList.remove('lobby', 'solo');
 }
 
 // What a platform that leads elsewhere opens.
 function goFromLobby(kind) {
+  if (online.inLobby) online.pause(); // the others keep the lobby; back here after the garage
   leaveLobby();
   document.body.classList.remove('racing');
   if (kind === 'draw') menu.showDraw();
@@ -186,46 +284,111 @@ function setRanked(on) {
 }
 $('rankedTick').onchange = () => setRanked($('rankedTick').checked);
 
+// --- Go to: a list of the platforms; picking one puts your kart on it (then park to vote) ---
+// Tab or the Go to button opens it; on a controller, the power-up button (L or R). Left and right
+// choose, Go picks, Brake closes. The mouse picks for player 1.
+function drawGoMenu() {
+  if (!lobby) return;
+  const chosen = lobby.go?.index ?? -1;
+  $('goList').replaceChildren(...lobby.rules.platforms.map((p, i) => {
+    const b = Object.assign(document.createElement('button'), { textContent: titleOf(p) });
+    b.setAttribute('aria-pressed', i === chosen);
+    b.onclick = () => teleport(locals[0], i);
+    return b;
+  }));
+}
+function openGoMenu(r) {
+  if (!lobby || lobby.done) return;
+  lobby.go = { seat: r.seat, index: Math.max(0, lobby.rules.seat(r.key).on?.index ?? 0) };
+  $('goMenu').hidden = false;
+  drawGoMenu();
+}
+function closeGoMenu() {
+  if (lobby) lobby.go = null;
+  $('goMenu').hidden = true;
+}
+function teleport(r, index) {
+  if (!lobby || lobby.done || !r) return;
+  lobby.rules.teleport(r.kart, index);
+  r.before = { ...r.kart };
+  r.snapCamera = true;
+  closeGoMenu();
+}
+$('goButton').onclick = () => { if (lobby) ($('goMenu').hidden ? openGoMenu(locals[0]) : closeGoMenu()); };
+addEventListener('keydown', (e) => {
+  if (e.code !== 'Tab' || !lobby || e.target.matches?.('input[type=text]')) return;
+  e.preventDefault();
+  if ($('goMenu').hidden) openGoMenu(locals[0]); else closeGoMenu();
+});
+
+// The menu's buttons on a controller (or the keys): each player's presses since last frame.
+function goMenuInput(inputs) {
+  for (const r of locals) {
+    const now = inputs[r.seat];
+    const was = lobby.was[r.seat] || { use: true, go: true, brake: true, steer: 0 };
+    lobby.was[r.seat] = { use: now.use, go: now.go > 0.5, brake: now.brake > 0.5, steer: Math.abs(now.steer) > 0.5 ? Math.sign(now.steer) : 0 };
+    const pressed = (k) => lobby.was[r.seat][k] && !was[k];
+    if (!lobby.go) { if (pressed('use')) openGoMenu(r); continue; }
+    if (lobby.go.seat !== r.seat) continue;
+    const n = lobby.rules.platforms.length;
+    const steer = lobby.was[r.seat].steer;
+    if (steer && steer !== was.steer) { lobby.go.index = (lobby.go.index + steer + n) % n; drawGoMenu(); }
+    if (pressed('go')) { teleport(r, lobby.go.index); return; }
+    if (pressed('brake') || pressed('use')) closeGoMenu();
+  }
+}
+
 function stepLobby(inputs) {
   const { rules } = lobby;
-  for (const r of locals) {
+  for (const r of racers) {
     r.before = { ...r.kart };
-    const events = stepKart(r.kart, lobby.done ? IDLE : inputs[r.seat], STEP, rules.track, r.T);
+    if (r.control === 'remote') { stepRemote(r, STEP); continue; } // driven on another computer
+    const held = lobby.done || lobby.go?.seat === r.seat; // choosing in Go to: the kart waits
+    const events = stepKart(r.kart, held ? IDLE : inputs[r.seat], STEP, rules.track, r.T);
     if (events.landed) r.fx.landed = true;
     if (events.airJump) r.fx.airJump = true;
     const hit = rules.keepIn(r.kart);
     if (hit > 3) { r.fx.bump = hit; rumble(Math.min(1, hit / 20), 120, r.seat); }
     if (lobby.done) continue;
-    const happened = rules.update(r.seat, r.kart, STEP);
+    const happened = rules.update(r.key, r.kart, STEP);
     if (happened?.go) { goFromLobby(happened.go.kind); return; }
     if (happened?.voted) {
       rumble(0.5, 160, r.seat);
-      const won = rules.winner(locals.length);
-      if (won) lobby.done = { ...won, at: lobby.time + 2.2 };
+      if (lobby.net) online.vote(happened.voted.index); // the host counts it
+      else {
+        const won = rules.winner(locals.map((x) => x.key));
+        if (won) lobby.done = { ...won, at: lobby.time + 2.2 };
+      }
     }
   }
+  online.afterStep(lobby.time);
 }
 
 function lobbyFrame(dt, inputs) {
   lobby.time += dt;
-  const swap = locals.length === 1 && inputs[0].swap;
+  const swap = !lobby.net && locals.length === 1 && inputs[0].swap;
   if (swap && !lobby.swapWas) setRanked(!rankedWanted());
   lobby.swapWas = swap;
+  goMenuInput(inputs);
+  if (!lobby) return;
   owed += dt;
-  for (const r of locals) r.T = classTune(tuneFor(tuning, r.build), menu.engineClass);
+  for (const r of racers) r.T = classTune(tuneFor(r.control === 'local' ? tuning : DEFAULTS, r.build), menu.engineClass);
   raceClass = menu.engineClass;
   while (owed >= STEP && lobby) {
     stepLobby(inputs);
     owed -= STEP;
   }
   if (!lobby) return; // drove off to another screen
-  if (lobby.done && lobby.time >= lobby.done.at) { startRace(lobby.done.platform.map); return; }
+  if (lobby.done && lobby.time >= lobby.done.at) {
+    // Online, the host starts the race for everyone; the others wait for it.
+    if (!lobby.net) { startRace(lobby.done.platform.map); return; }
+    if (online.isHost) { hostOnlineRace(lobby.done.platform.map, onlinePanel.engineClass()); return; }
+  }
   const mix = owed / STEP;
   scene.render(dt, racers.map((r) => shownKart(r, mix)), locals.map((r) => ({ id: r.id, snapCamera: r.snapCamera })), []);
-  for (const r of locals) { r.snapCamera = false; r.fx = {}; }
-  const seats = locals.map((r) => lobby.rules.seat(r.seat));
-  lobby.world.update(seats, lobby.time);
-  locals.forEach((r, i) => drawLobbyHud(huds[i], seats[i]));
+  for (const r of racers) { r.snapCamera = false; r.fx = {}; }
+  lobby.world.update(racers.map((r) => ({ seat: lobby.rules.seat(r.key), color: r.color, label: r.label })), lobby.time);
+  locals.forEach((r, i) => drawLobbyHud(huds[i], lobby.rules.seat(r.key)));
 }
 
 const titleOf = (p) => (p.kind === 'map' ? p.map.name : { draw: 'Draw a map', edit: 'Edit maps', garage: 'Garage' }[p.kind]);
@@ -233,15 +396,21 @@ const titleOf = (p) => (p.kind === 'map' ? p.map.name : { draw: 'Draw a map', ed
 function drawLobbyHud(h, s) {
   const { done } = lobby;
   let text;
-  if (done) text = done.tie ? `It's a tie! Lucky pick: ${done.platform.map.name}!` : `The winner is ${done.platform.map.name}!`;
-  else if (s.on && !(s.on.kind === 'map' && s.vote === s.on)) {
+  if (done) {
+    text = done.tie ? `It's a tie! Lucky pick: ${done.platform.map.name}!` : `The winner is ${done.platform.map.name}!`;
+    if (lobby.net && !online.isHost && lobby.time > done.at) text += ' Starting…';
+  } else if (s.on && !(s.on.kind === 'map' && s.vote === s.on)) {
     const filled = Math.min(1, s.held / HOLD);
     const bar = '■'.repeat(Math.round(filled * 10)) + '□'.repeat(10 - Math.round(filled * 10));
     text = s.on.kind === 'map' ? `Voting for ${titleOf(s.on)}  ${bar}` : `${titleOf(s.on)}  ${bar}`;
   } else if (s.vote) {
-    const waiting = locals.filter((r) => !lobby.rules.seat(r.seat).vote).map((r) => `P${r.seat + 1}`);
-    text = `You voted for ${s.vote.map.name}. ${waiting.length ? `Waiting for ${waiting.join(', ')}…` : ''} Park on another map to change it.`;
-  } else text = 'Drive onto a map and park on it to vote.';
+    const waiting = racers.filter((r) => !lobby.rules.seat(r.key).vote).map((r) => (lobby.net ? r.name : r.label));
+    const more = waiting.length > 3 ? ` and ${waiting.length - 3} more` : '';
+    text = `You voted for ${s.vote.map.name}. ${waiting.length ? `Waiting for ${waiting.slice(0, 3).join(', ')}${more}…` : ''} Park on another map to change it.`;
+  } else {
+    const code = lobby.net ? `Room ${online.code}: ` : '';
+    text = `${code}Drive onto a map and park on it to vote (Tab: go to).`;
+  }
   h.big.textContent = '';
   if (h.small.textContent !== text) h.small.textContent = text;
 }
@@ -439,7 +608,7 @@ function drawBoard(place, show) {
   boardKey = key;
   const winner = order[0].finished;
   $('boardHint').textContent = !online.racing ? 'Press Start or R to race again, or M to change drivers and maps'
-    : online.isHost ? 'Start or R: race again (everyone). M: back to the room.' : 'Waiting for the host… M leaves the room.';
+    : online.isHost ? 'Start or R: race again (everyone). M: everyone back to the lobby.' : 'Waiting for the host… M leaves the room.';
   $('boardRows').replaceChildren(...order.map((r, i) => {
     const row = document.createElement('li');
     const local = r.control === 'local';
@@ -684,6 +853,9 @@ function startOnlineRace(setup) {
     r.sid = spec.sid || null;
     if (mine) r.seat = 0;
     if (control === 'ai') resetDriver(r);
+    // People on other computers wear their name, in their room colour (as in the lobby).
+    const place = online.members.findIndex((m) => m.sid === spec.sid);
+    if (!mine && spec.sid) r.tag = { text: r.name, color: ONLINE_COLORS[Math.max(0, place) % ONLINE_COLORS.length] };
     return r;
   });
   try {
@@ -699,19 +871,14 @@ function startOnlineRace(setup) {
 // Online, a maxed-out kart (Z) goes back to normal.
 const wireBuild = (p) => racerFromWire(wireOf(p)).build;
 
-// M (or the Drivers and maps button) in a race. Online, the host takes everyone back to the room;
-// a guest leaves it.
+// M (or the Drivers and maps button). Online, in a race the host takes everyone back to the
+// lobby; in the lobby the host closes the room. A guest leaves the room.
 function leaveRace() {
-  if (!online.racing) { openMenu(); return; }
-  if (online.isHost) { online.end(); backToRoom(); return; }
-  if (!confirm('Leave the online room?')) return;
+  const inRoom = online.racing || lobby?.net;
+  if (!inRoom) { openMenu(); return; }
+  if (online.isHost && online.racing) { hostLobby(); return; }
+  if (!confirm(online.isHost ? 'Close the room for everyone?' : 'Leave the online room?')) return;
   online.leave(); // closed: back to the menu
-}
-
-function backToRoom() {
-  openMenu();
-  if ($('online').hidden) toggle('online');
-  onlinePanel.draw();
 }
 
 function dropRacer(sid) {
@@ -724,12 +891,19 @@ function dropRacer(sid) {
 
 online.on('start', startOnlineRace);
 online.on('restart', () => { if (online.racing) restart(); });
-online.on('end', backToRoom);
+// Into the lobby: just joined, or the race is over. Someone in the garage comes when they are ready.
+// Joining a room, or the host calling everyone back: into the room's lobby, from wherever you are.
+online.on('lobby', () => { openOnlineLobby(); onlinePanel.draw(); });
+online.on('votes', applyVotes);
+online.on('winner', (index, tie) => {
+  const platform = lobby?.net && lobby.rules.platforms[index];
+  if (platform?.kind === 'map' && !lobby.done) lobby.done = { platform, tie, at: lobby.time + 2.2 };
+});
 online.on('left', dropRacer);
-online.on('members', () => onlinePanel.draw());
+online.on('members', () => { onlinePanel.draw(); syncLobbyRacers(); });
 online.on('closed', (reason) => {
-  const wasRacing = document.body.classList.contains('racing') && racers.some((r) => r.control === 'remote');
-  if (wasRacing) openMenu();
+  const wasIn = document.body.classList.contains('racing') && (lobby?.net || racers.some((r) => r.control === 'remote'));
+  if (wasIn) openMenu();
   onlinePanel.say(reason || '');
   if (reason && $('online').hidden) toggle('online');
   onlinePanel.draw();
@@ -737,10 +911,11 @@ online.on('closed', (reason) => {
 
 const onlinePanel = createOnlinePanel({
   online,
-  maps: () => menu.maps(),
   engineClass: () => menu.engineClass,
   me: () => ({ name: accountName(), wire: wireOf(menu.players.list[0]) }),
-  start: hostOnlineRace,
+  hosted: hostLobby, // a new room opens straight into the lobby
+  startNow,
+  toLobby: openOnlineLobby,
 });
 
 function toggleOnline() {

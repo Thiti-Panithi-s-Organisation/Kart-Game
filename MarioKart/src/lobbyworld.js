@@ -5,7 +5,6 @@ import * as THREE from 'three';
 import { PLATFORM_RADIUS, PLATFORM_HEIGHT, HOLD } from './lobby.js';
 import { drawPreview, lapsFor } from './maps.js';
 import { batchProps } from './world.js';
-import { PLAYER_COLORS } from './players.js';
 
 // How the platforms that lead elsewhere look.
 const SPECIAL = {
@@ -145,14 +144,14 @@ function drawSign(g, p, color, votes) {
   g.font = `56px ${FONT}`;
   g.fillText(about, x, line);
   const cw = 130;
-  votes.forEach((slot, i) => {
+  votes.slice(0, 5).forEach((who, i) => {
     const cx = x + pw - cw - i * (cw + 16);
-    g.fillStyle = PLAYER_COLORS[slot];
+    g.fillStyle = who.color;
     roundRect(g, cx, line - 70, cw, 92, 26); g.fill();
     g.fillStyle = '#fff';
     g.textAlign = 'center';
     g.font = `bold 58px ${FONT}`;
-    g.fillText(`P${slot + 1}`, cx + cw / 2, line);
+    g.fillText(who.label, cx + cw / 2, line, cw - 12);
   });
 }
 
@@ -271,17 +270,19 @@ export function buildLobbyWorld(lobby, props) {
     signs.push({ canvas, texture, color, key: null });
   });
 
-  // seats: by player slot, { on, held, vote } (lobby.seat). Called every frame.
-  function update(seats, time) {
+  // who: everyone in the lobby, [{ seat: { on, held, vote } (lobby.seat), color, label }], label
+  // being what their chip on a sign says (P1, or a name's first letters online). Every frame.
+  function update(who, time) {
+    const seats = who.map((w) => w.seat);
     lobby.platforms.forEach((p, i) => {
       const parked = seats.filter((s) => s?.on === p);
-      const voted = seats.map((s, slot) => (s?.vote === p ? slot : -1)).filter((slot) => slot >= 0);
+      const voted = who.filter((w) => w.seat?.vote === p);
       const fill = parked.length ? Math.min(1, Math.max(...parked.map((s) => s.held)) / HOLD) : 0;
       const ring = rings[i];
       ring.material.emissiveIntensity = voted.length ? 1.6 + Math.sin(time * 4) * 0.3 : 0.4 + fill * 2.2;
       ring.scale.setScalar(1 + fill * 0.04);
       const s = signs[i];
-      const key = voted.join();
+      const key = voted.map((w) => `${w.label}${w.color}`).join();
       if (s.key !== key) {
         s.key = key;
         drawSign(s.canvas.getContext('2d'), p, s.color, voted);

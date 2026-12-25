@@ -127,6 +127,14 @@
   #rankedTag { display: none; position: fixed; top: 128px; left: 24px; z-index: 2; padding: 6px 12px; border-radius: 10px; background: #ffc93ccc; color: #2d2a3a; font-size: 13px; pointer-events: none; }
   body.racing.ranked:not(.lobby) #rankedTag { display: block; }
   body.ranked #tuneButton, body.ranked #tune, body.ranked #tuned, body.ranked .tuneHelp { display: none !important; }
+  /* Go to (the lobby only): a list of the platforms, in the middle of the screen. */
+  body:not(.lobby) #goButton { display: none; }
+  #goMenu { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 3; width: min(520px, 92vw); max-height: 80vh; overflow-y: auto; padding: 16px; border-radius: 18px; background: #2d2a3af0; text-align: center; }
+  #goMenu h2 { margin: 0 0 10px; font-size: 22px; }
+  #goList { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  #goList button { font-size: 16px; padding: 10px 14px; background: #ffffff1a; }
+  #goList button[aria-pressed=true] { outline: 3px solid #ffc93c; background: #ffffff33; }
+  #goMenu .note { margin: 10px 0 0; font-size: 12px; color: #c9c3d6; }
   #padtest { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px ui-monospace, monospace; }
   #prompt { font-size: 20px; min-height: 52px; color: #ffc93c; }
   body:not(.racing) .hud, body:not(.racing) #mapsButton { display: none !important; }
@@ -324,6 +332,7 @@
 </div>
 
 <div id="buttons">
+  <button id="goButton">Go to… (Tab)</button>
   <button id="mapsButton">Drivers and maps (M)</button>
   <button id="padButton">Controller (C)</button>
   <button id="leadersButton">Leaderboard (L)</button>
@@ -360,6 +369,13 @@
   <span><b>Ranked race</b> <span class="key">(F or + to change)</span><br><small id="rankedNote"></small></span>
 </label>
 <div id="rankedTag">Ranked race</div>
+
+<!-- In the lobby: jump straight onto a platform instead of driving there (main.js, Go to). -->
+<div id="goMenu" hidden>
+  <h2>Go to…</h2>
+  <div id="goList"></div>
+  <p class="note">Click one, or choose with left and right and press Go. Brake, Tab or the power-up button closes. Then park to vote.</p>
+</div>
 
 <div id="tuned" hidden>Tuned kart: T to change, or Back to normal</div>
 
